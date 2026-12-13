@@ -1,0 +1,20 @@
+name = "moni-swap"
+main = "dist/worker.mjs"
+compatibility_date = "2026-12-13"
+workers_dev = true
+
+[observability]
+enabled = true
+
+[vars]
+# Public referral account PDA. Fill this after scripts/init_referral.mjs --execute.
+REFERRAL_ACCOUNT = ""
+# Optional: set when the worker is served from a custom origin.
+# PUBLIC_ORIGIN = "https://swap.monis.dpdns.org"
+# Optional: a private RPC with a higher getAccountInfo budget.
+# SOLANA_RPC_URL = "https://..."
+
+# Custom domain (recommended). Uncomment and run `npx wrangler deploy`.
+# [[routes]]
+# pattern = "swap.monis.dpdns.org"
+# custom_domain = true

@@ -1,0 +1,1177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rug-Safe Solana Swap – Live Token Safety + Instant Jupiter Ultra Quotes | moni</title>
+<meta name="description" content="Swap any Solana SPL token with a live pre-sign safety shield: mint and freeze authority, liquidity, pair age and 24h order flow. Jupiter Ultra routing, a transparent 0.50% integrator fee, non-custodial.">
+<link rel="canonical" href="__ORIGIN__/">
+<meta name="theme-color" content="#07080a">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="moni">
+<meta property="og:title" content="Rug-Safe Solana Swap – check the token before you sign">
+<meta property="og:description" content="Live mint authority, freeze authority, liquidity, pair age and order-flow checks. Instant Jupiter Ultra quotes. 0.50% transparent fee. Non-custodial.">
+<meta property="og:url" content="__ORIGIN__/">
+<meta property="og:image" content="__ORIGIN__/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Rug-Safe Solana Swap – check the token before you sign">
+<meta name="twitter:description" content="Live token safety shield + instant Jupiter Ultra quotes. 0.50% transparent integrator fee. Non-custodial.">
+<meta name="twitter:image" content="__ORIGIN__/og.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/ibm-plex-mono-regular.woff2" as="font" type="font/woff2" crossorigin>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebApplication",
+      "name": "moni – Rug-Safe Solana Swap",
+      "url": "__ORIGIN__/",
+      "applicationCategory": "FinanceApplication",
+      "operatingSystem": "Web",
+      "browserRequirements": "Requires a Solana wallet that supports Wallet Standard or an injected provider.",
+      "description": "A non-custodial Solana swap terminal with a live pre-sign token safety shield and Jupiter Ultra routing.",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "featureList": [
+        "Live mint and freeze authority checks",
+        "DexScreener liquidity, pair age and 24h order-flow checks",
+        "Jupiter Ultra order and execute proxy",
+        "Transparent 0.50% integrator fee"
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What does the 0.50% integrator fee pay for?",
+          "acceptedAnswer": { "@type": "Answer", "text": "The fee is charged by the Jupiter referral program when a swap settles. moni keeps 0.40% of routed volume and Jupiter keeps 0.10%. There is no listing fee, spread markup or token gating. The exact fee is shown in every quote before you sign." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does moni ever hold my tokens or keys?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. The app builds a transaction through Jupiter Ultra, your wallet signs it, and the signed transaction is submitted to Jupiter's execute endpoint. Your keys never leave your wallet." }
+        },
+        {
+          "@type": "Question",
+          "name": "What does the safety shield check?",
+          "acceptedAnswer": { "@type": "Answer", "text": "It reads the mint account from Solana RPC for mint authority, freeze authority, supply, decimals and Token-2022 hazards, then reads DexScreener for the deepest Solana pair: liquidity, pair age, 24h buys and sells, FDV and volume. It returns SAFE, CAUTION or HIGH RISK with the exact flags behind the verdict." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>
+@font-face{font-family:"Space Grotesk";src:url("/fonts/space-grotesk.woff2") format("woff2");font-weight:300 700;font-style:normal;font-display:swap}
+@font-face{font-family:"IBM Plex Mono";src:url("/fonts/ibm-plex-mono-regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"IBM Plex Mono";src:url("/fonts/ibm-plex-mono-medium.woff2") format("woff2");font-weight:500;font-style:normal;font-display:swap}
+
+:root{
+  --ink:#07080a;
+  --ink-2:#0a0c10;
+  --panel:#0e1116;
+  --panel-2:#12161d;
+  --line:rgba(236,233,226,.10);
+  --line-2:rgba(236,233,226,.17);
+  --text:#ece9e2;
+  --muted:#a5a29a;
+  --dim:#85827b;
+  --lime:#c9f26d;
+  --lime-soft:rgba(201,242,109,.12);
+  --amber:#f3b45f;
+  --amber-soft:rgba(243,180,95,.12);
+  --coral:#ff7a6b;
+  --coral-soft:rgba(255,122,107,.12);
+  --info:#9fc6e8;
+  --info-soft:rgba(159,198,232,.10);
+  --r:16px;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:"Space Grotesk",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  min-height:100vh;
+  background-color:#07080a;
+  background-image:
+    radial-gradient(1200px 700px at 12% -8%,rgba(201,242,109,.065),transparent 55%),
+    radial-gradient(900px 620px at 102% -4%,rgba(120,160,255,.045),transparent 60%);
+  color:var(--text);
+  font-family:var(--sans);
+  font-size:15px;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+}
+::selection{background:var(--lime);color:#07080a}
+a{color:inherit}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--lime);outline-offset:3px;border-radius:4px}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:var(--ink)}
+::-webkit-scrollbar-thumb{background:#232932;border-radius:999px;border:2px solid var(--ink)}
+::-webkit-scrollbar-thumb:hover{background:#313947}
+
+.shell{width:100%;max-width:1180px;margin:0 auto;padding:0 28px}
+.skip{position:absolute;left:-9999px;top:8px;background:var(--lime);color:#07080a;padding:8px 12px;border-radius:8px;z-index:100}
+.skip:focus{left:12px}
+
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;align-items:center;justify-content:space-between;gap:18px;
+  height:68px;border-bottom:1px solid var(--line);
+  background:rgba(7,8,10,.82);backdrop-filter:blur(14px);
+}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand-mark{width:28px;height:28px;flex:none}
+.brand-word{font-weight:600;letter-spacing:.12em;font-size:13px}
+.brand-slash{color:var(--dim);margin:0 2px}
+.brand-sub{font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;white-space:nowrap}
+.top-right{display:flex;align-items:center;gap:10px}
+.net{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;border:1px solid var(--line);border-radius:999px;padding:7px 11px;white-space:nowrap}
+.net i{width:6px;height:6px;border-radius:50%;background:var(--lime);box-shadow:0 0 0 3px var(--lime-soft)}
+.fee-pill{font-family:var(--mono);font-size:12px;letter-spacing:.1em;color:var(--lime);border:1px solid rgba(201,242,109,.28);background:var(--lime-soft);border-radius:999px;padding:7px 11px;white-space:nowrap}
+.wallet-btn{
+  border:1px solid var(--line-2);background:#12161d;color:var(--text);
+  border-radius:999px;padding:9px 14px;font-size:13px;font-weight:500;white-space:nowrap;
+  transition:border-color .18s ease,background .18s ease;
+}
+.wallet-btn:hover{border-color:rgba(201,242,109,.45);background:#161c24}
+.wallet-btn.connected{font-family:var(--mono);font-size:12px;color:var(--lime);border-color:rgba(201,242,109,.3)}
+.wallet-disconnect{border:0;background:none;color:var(--dim);font-size:12px;padding:4px 2px;text-decoration:underline;text-underline-offset:3px}
+.wallet-disconnect:hover{color:var(--coral)}
+
+.intro{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:40px;align-items:end;padding:64px 0 42px}
+h1{margin:0;font-size:clamp(2.55rem,5.2vw,4.55rem);line-height:.97;letter-spacing:-.035em;font-weight:500;max-width:15ch}
+h1 .accent{color:var(--lime)}
+.intro p{margin:18px 0 0;max-width:62ch;color:var(--muted);font-size:16px;line-height:1.62}
+.intro-side{border-left:1px solid var(--line);padding:4px 0 4px 22px;display:grid;gap:14px}
+.intro-side div{display:grid;gap:2px}
+.intro-side b{font-family:var(--mono);font-size:12px;letter-spacing:.13em;color:var(--dim);font-weight:400;text-transform:uppercase}
+.intro-side span{font-size:13px;color:var(--text)}
+
+.grid{display:grid;grid-template-columns:minmax(0,1.16fr) minmax(0,.84fr);gap:20px;align-items:start}
+.panel{background:linear-gradient(180deg,rgba(18,22,29,.9),rgba(11,13,18,.96));border:1px solid var(--line);border-radius:var(--r);padding:22px;min-width:0}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px}
+.panel-head h2{margin:0;font-size:14px;font-weight:500;letter-spacing:.01em}
+.panel-note{font-family:var(--mono);font-size:12px;letter-spacing:.1em;color:var(--dim);text-transform:uppercase}
+
+.field{position:relative;background:var(--ink-2);border:1px solid var(--line);border-radius:12px;padding:13px 15px 11px;transition:border-color .18s ease}
+.field:focus-within{border-color:rgba(201,242,109,.38)}
+.field-top{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:18px}
+.field-top label{font-size:12px;color:var(--muted)}
+.field-top .bal{font-family:var(--mono);font-size:12px;color:var(--dim)}
+.field-main{display:flex;align-items:center;gap:12px;margin-top:6px}
+.amount{
+  flex:1;min-width:0;background:transparent;border:0;outline:none;
+  font-family:var(--sans);font-size:32px;font-weight:500;letter-spacing:-.02em;
+  padding:2px 0;color:var(--text);
+}
+.amount::placeholder{color:#7a7f88}
+.amount[readonly]{cursor:default}
+.token-btn{
+  display:inline-flex;align-items:center;gap:8px;flex:none;
+  background:#151a21;border:1px solid var(--line-2);border-radius:999px;
+  padding:6px 11px 6px 7px;transition:border-color .18s ease,background .18s ease;
+}
+.token-btn:hover{border-color:rgba(201,242,109,.42);background:#19202a}
+.token-ico{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:700;line-height:1;letter-spacing:0}
+.token-sym{font-size:13px;font-weight:500}
+.token-chev{color:var(--dim);display:grid;place-items:center}
+.tok-sol{background:var(--lime);color:#0a1200}
+.tok-usdc{background:#2775ca;color:#fff}
+.tok-usdt{background:#26a17b;color:#fff}
+.tok-jup{background:#3fbf8f;color:#06130e}
+.tok-bonk{background:#f2a33c;color:#1c0f00}
+.tok-wif{background:#e8a0c8;color:#220d18}
+.tok-jlp{background:#7bd88f;color:#07130a}
+.tok-custom{background:#2b323c;color:var(--text);border:1px solid var(--line-2)}
+.field-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:5px;min-height:20px}
+.field-foot .usd{font-family:var(--mono);font-size:12px;color:var(--dim)}
+.presets{display:flex;gap:5px}
+.presets button{border:1px solid var(--line);background:transparent;color:var(--muted);font-family:var(--mono);font-size:12px;border-radius:999px;padding:3px 8px}
+.presets button:hover{border-color:rgba(201,242,109,.4);color:var(--lime)}
+
+.flip{
+  position:relative;z-index:2;display:grid;place-items:center;width:38px;height:38px;
+  margin:-12px auto;border-radius:50%;border:1px solid var(--line-2);background:#12161d;color:var(--muted);
+  transition:transform .28s cubic-bezier(.22,1,.36,1),border-color .18s ease,color .18s ease;
+}
+.flip:hover{transform:rotate(180deg);border-color:rgba(201,242,109,.5);color:var(--lime)}
+.flip svg{width:16px;height:16px}
+
+.quote{margin-top:16px;border-top:1px solid var(--line);padding-top:6px;min-height:116px}
+.qrow{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:7px 0;font-size:12px}
+.qrow .k{color:var(--dim)}
+.qrow .v{font-family:var(--mono);font-size:12px;color:var(--text);text-align:right}
+.qrow .v em{font-style:normal;color:var(--lime)}
+.qrow.warn .v{color:var(--amber)}
+.qempty{display:flex;align-items:center;gap:12px;color:var(--dim);font-size:13px;padding:22px 0}
+.qempty svg{width:22px;height:22px;flex:none;color:#3d434c}
+.qloading{display:grid;gap:9px;padding:16px 0}
+.sk{height:12px;border-radius:4px;background:linear-gradient(90deg,#12161d 25%,#1a202b 37%,#12161d 63%);background-size:400% 100%;animation:sh 1.35s ease infinite}
+@keyframes sh{0%{background-position:100% 0}100%{background-position:0 0}}
+
+.gate{display:flex;align-items:flex-start;gap:10px;margin:12px 0 0;padding:11px 12px;border:1px solid rgba(255,122,107,.34);background:var(--coral-soft);border-radius:10px;font-size:12px;color:#ffd7d2;line-height:1.45}
+.gate input{margin:2px 0 0;accent-color:var(--coral);width:15px;height:15px;flex:none}
+.primary{
+  width:100%;height:54px;margin-top:14px;border:0;border-radius:12px;
+  background:var(--lime);color:#080a06;font-size:15px;font-weight:600;letter-spacing:.005em;
+  display:flex;align-items:center;justify-content:center;gap:9px;
+  transition:filter .18s ease,background .18s ease,color .18s ease;
+}
+.primary:hover:not(:disabled){filter:brightness(1.06)}
+.primary:disabled{background:#171c23;color:#6f6d67;cursor:not-allowed}
+.primary.loading{background:#202a18;color:var(--lime);cursor:wait}
+.primary.loading::after{content:"";width:14px;height:14px;border:2px solid rgba(201,242,109,.25);border-top-color:var(--lime);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.tx{margin-top:12px;padding:12px 13px;border-radius:10px;border:1px solid var(--line);background:#0b0e13;font-size:12px;line-height:1.5;display:grid;gap:4px}
+.tx b{font-size:12.5px;font-weight:500}
+.tx a{color:var(--lime);text-decoration:none;border-bottom:1px solid rgba(201,242,109,.35);width:max-content}
+.tx.pending{border-color:rgba(243,180,95,.3);background:var(--amber-soft)}
+.tx.success{border-color:rgba(201,242,109,.3);background:var(--lime-soft)}
+.tx.error{border-color:rgba(255,122,107,.32);background:var(--coral-soft)}
+.tx .sig{font-family:var(--mono);font-size:12px;color:var(--dim);word-break:break-all}
+
+.shield{position:relative;overflow:hidden}
+.shield.checking::after{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,transparent,var(--lime),transparent);animation:scan 1.8s ease-in-out infinite}
+@keyframes scan{0%{transform:translateY(0);opacity:0}12%{opacity:1}88%{opacity:1}100%{transform:translateY(430px);opacity:0}}
+.shield-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+.shield-head h2{margin:0;font-size:14px;font-weight:500}
+.shield-for{margin:4px 0 0;font-family:var(--mono);font-size:12px;color:var(--dim);letter-spacing:.02em;word-break:break-all}
+.badge{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;padding:7px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.badge::before{content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.badge.checking{color:var(--muted);background:#11151b}
+.badge.safe{color:var(--lime);border-color:rgba(201,242,109,.34);background:var(--lime-soft)}
+.badge.caution{color:var(--amber);border-color:rgba(243,180,95,.34);background:var(--amber-soft)}
+.badge.risk{color:var(--coral);border-color:rgba(255,122,107,.36);background:var(--coral-soft)}
+.badge.unknown{color:var(--info);border-color:rgba(159,198,232,.3);background:var(--info-soft)}
+
+.score{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:13px 0 15px;margin-bottom:4px}
+.score-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.score-top span{font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:var(--dim);text-transform:uppercase}
+.score-top strong{font-family:var(--mono);font-size:34px;font-weight:500;line-height:1;letter-spacing:-.03em;color:var(--text)}
+.score-top strong small{font-size:12px;color:var(--dim);letter-spacing:0;margin-left:2px}
+.bar{position:relative;height:6px;margin-top:11px;border-radius:999px;background:#1a1f27;overflow:hidden}
+.bar i{display:block;height:100%;width:0;border-radius:999px;background:var(--muted);transition:width .55s cubic-bezier(.22,1,.36,1),background .3s ease}
+.bar.safe i{background:var(--lime)}
+.bar.caution i{background:var(--amber)}
+.bar.risk i{background:var(--coral)}
+.bar.unknown i{background:var(--info)}
+.bar-ticks{position:absolute;inset:0;display:flex;justify-content:space-between;pointer-events:none}
+.bar-ticks i{width:1px;height:100%;background:rgba(7,8,10,.85)}
+
+.flags{list-style:none;margin:6px 0 0;padding:0}
+.flag{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
+.flag:last-child{border-bottom:0}
+.flag-ico{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;margin-top:1px;background:#1a2029;color:var(--dim)}
+.flag-ico svg{width:11px;height:11px}
+.flag.high .flag-ico{background:var(--coral-soft);color:var(--coral)}
+.flag.caution .flag-ico{background:var(--amber-soft);color:var(--amber)}
+.flag.info .flag-ico{background:var(--info-soft);color:var(--info)}
+.flag.ok .flag-ico{background:var(--lime-soft);color:var(--lime)}
+.flag-body{min-width:0}
+.flag-body b{display:block;font-size:12.5px;font-weight:500;line-height:1.3}
+.flag-body small{display:block;margin-top:3px;font-size:12px;line-height:1.42;color:var(--dim)}
+.flag.high .flag-body small,.flag.caution .flag-body small{color:#b7b3aa}
+.flag-val{font-family:var(--mono);font-size:12px;color:var(--text);text-align:right;white-space:nowrap;padding-top:1px}
+.flag.high .flag-val{color:var(--coral)}
+.flag.caution .flag-val{color:var(--amber)}
+.flag.info .flag-val{color:var(--info)}
+.flag.ok .flag-val{color:var(--muted)}
+.shield-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);font-family:var(--mono);font-size:12px;letter-spacing:.02em;color:var(--dim)}
+.shield-foot .src{display:inline-flex;gap:8px;flex-wrap:wrap}
+.shield-foot .src i{width:5px;height:5px;border-radius:50%;display:inline-block;margin-right:4px;background:var(--lime)}
+.shield-foot .src i.bad{background:var(--coral)}
+
+.ledger{margin-top:20px;border:1px solid var(--line);border-radius:var(--r);padding:20px 24px;display:flex;align-items:center;justify-content:space-between;gap:28px;background:rgba(12,15,20,.55)}
+.ledger-label{font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase;white-space:nowrap}
+.ledger-split{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.ledger-split b{font-family:var(--mono);font-size:14px;color:var(--text);font-weight:500}
+.ledger-split b.lime{color:var(--lime)}
+.ledger-split i{font-style:normal;color:#4d5158}
+.ledger p{margin:0;max-width:44ch;font-size:12px;line-height:1.55;color:var(--dim)}
+
+.foot{border-top:1px solid var(--line);margin-top:44px;padding:26px 0 46px;display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+.foot a{color:var(--muted);text-decoration:none;border-bottom:1px solid var(--line-2)}
+.foot a:hover{color:var(--lime);border-color:rgba(201,242,109,.4)}
+.foot-links{display:flex;gap:16px;flex-wrap:wrap}
+
+.menu{
+  position:absolute;z-index:60;top:calc(100% + 8px);right:0;width:min(344px,calc(100vw - 32px));
+  background:#0f1319;border:1px solid var(--line-2);border-radius:14px;padding:9px;
+  box-shadow:0 28px 70px -24px rgba(0,0,0,.9);
+}
+.menu-search{width:100%;background:#0a0c10;border:1px solid var(--line);border-radius:9px;padding:9px 11px;font-size:13px;outline:none}
+.menu-search:focus{border-color:rgba(201,242,109,.4)}
+.menu-list{margin-top:7px;max-height:300px;overflow:auto}
+.menu-item{width:100%;display:flex;align-items:center;gap:10px;padding:9px 8px;border:0;background:transparent;border-radius:9px;text-align:left}
+.menu-item:hover,.menu-item:focus-visible{background:#161c24}
+.menu-item .mi-name{font-size:13px;font-weight:500}
+.menu-item .mi-mint{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--dim)}
+.menu-item.custom .mi-name{color:var(--lime)}
+.menu-empty{padding:14px 8px;font-size:12px;color:var(--dim)}
+.menu-foot{margin-top:6px;padding:8px 8px 3px;border-top:1px solid var(--line);font-size:12px;color:var(--dim);line-height:1.45}
+
+.wallet-menu{position:absolute;right:0;top:calc(100% + 8px);width:250px;background:#0f1319;border:1px solid var(--line-2);border-radius:14px;padding:8px;box-shadow:0 28px 70px -24px rgba(0,0,0,.9);z-index:60}
+.wallet-item{width:100%;display:flex;align-items:center;gap:9px;padding:10px 9px;border:0;background:transparent;border-radius:9px;text-align:left;font-size:13px}
+.wallet-item:hover{background:#161c24}
+.wallet-item .dot{width:7px;height:7px;border-radius:50%;background:var(--lime)}
+.wallet-item .tag{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--dim);letter-spacing:.08em}
+.wallet-wrap{position:relative}
+.wallet-empty{padding:10px 9px;font-size:12px;color:var(--dim);line-height:1.5}
+
+@media (max-width:1000px){
+  .intro{grid-template-columns:1fr;gap:26px;padding:48px 0 32px}
+  .intro-side{border-left:0;border-top:1px solid var(--line);padding:18px 0 0 12px;grid-template-columns:repeat(3,1fr);gap:16px}
+  .grid{grid-template-columns:minmax(0,1fr)}
+  h1{max-width:18ch}
+}
+@media (max-width:680px){
+  .shell{padding:0 16px}
+  .topbar{height:60px}
+  .brand-sub,.brand-slash,.fee-pill,.net{display:none}
+  .intro{padding:36px 0 26px}
+  h1{font-size:clamp(2.2rem,10vw,3.1rem);max-width:14ch}
+  .intro p{font-size:14px}
+  .intro-side{grid-template-columns:1fr;gap:10px}
+  .panel{padding:17px}
+  .amount{font-size:27px}
+  .token-sym{font-size:12px}
+  .token-btn{padding:5px 9px 5px 6px}
+  .token-ico{width:21px;height:21px;font-size:9px}
+  .ledger{flex-direction:column;align-items:flex-start;gap:14px;padding:18px}
+  .foot{flex-direction:column;gap:14px}
+  .menu{position:fixed;left:12px;right:12px;bottom:12px;top:auto;width:auto;max-height:70vh;overflow:auto}
+  .wallet-menu{right:0;width:min(260px,calc(100vw - 32px))}
+  .flag{grid-template-columns:20px minmax(0,1fr) auto;gap:9px}
+  .flag-val{text-align:right;padding-top:1px;white-space:nowrap}
+  .ledger-split{font-size:12px;gap:7px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#swap">Skip to swap</a>
+<header class="topbar">
+  <div class="shell" style="display:flex;align-items:center;justify-content:space-between;gap:18px;height:100%">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#0e1116" stroke="rgba(236,233,226,.14)"/><path d="M32 11.5 48.5 18v12.2c0 10.4-7 18.1-16.5 22.3-9.5-4.2-16.5-11.9-16.5-22.3V18Z" fill="none" stroke="#c9f26d" stroke-width="3"/><path d="m22.8 32.7 6.2 6.2 12.4-13.4" fill="none" stroke="#c9f26d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="brand-word">MONI</span><span class="brand-slash">/</span><span class="brand-sub">Rug-safe swap</span>
+    </div>
+    <div class="top-right">
+      <span class="net"><i></i>Solana mainnet</span>
+      <span class="fee-pill">0.50% integrator fee</span>
+      <div class="wallet-wrap">
+        <button id="walletBtn" class="wallet-btn" type="button">Connect wallet</button>
+        <button id="walletDisconnect" class="wallet-disconnect" type="button" hidden>Disconnect</button>
+        <div id="walletMenu" class="wallet-menu" hidden></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main class="shell">
+  <section class="intro" aria-labelledby="intro-title">
+    <div>
+      <h1 id="intro-title">Swap Solana tokens <span class="accent">without stepping on a rug.</span></h1>
+      <p>Live mint-authority and liquidity checks before you sign. One transparent 0.50% fee. No account, no tracking, no custody.</p>
+    </div>
+    <div class="intro-side" aria-label="How it works">
+      <div><b>01 · Check</b><span>Mint, freeze, liquidity, age, flow.</span></div>
+      <div><b>02 · Quote</b><span>Jupiter Ultra routes the best price.</span></div>
+      <div><b>03 · Sign</b><span>Your wallet signs. You keep custody.</span></div>
+    </div>
+  </section>
+
+  <div class="grid">
+    <section id="swap" class="panel swap" aria-labelledby="swap-title">
+      <div class="panel-head">
+        <h2 id="swap-title">Swap</h2>
+        <span class="panel-note" id="routeNote">Ultra routing</span>
+      </div>
+
+      <div class="field" id="payField">
+        <div class="field-top"><label for="payAmount">You pay</label><span class="bal" id="payHint">Any SPL mint</span></div>
+        <div class="field-main">
+          <input id="payAmount" class="amount" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0.00" aria-describedby="payUsd">
+          <button id="payToken" class="token-btn" type="button" aria-haspopup="listbox" aria-expanded="false"></button>
+        </div>
+        <div class="field-foot">
+          <span class="usd" id="payUsd">–</span>
+          <div class="presets" id="presets"></div>
+        </div>
+        <div id="payMenu" class="menu" hidden></div>
+      </div>
+
+      <button id="flip" class="flip" type="button" aria-label="Switch pay and receive tokens">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v13"/><path d="m4 14 3 3 3-3"/><path d="M17 20V7"/><path d="m14 10 3-3 3 3"/></svg>
+      </button>
+
+      <div class="field" id="receiveField">
+        <div class="field-top"><label for="receiveAmount">You receive</label><span class="bal" id="receiveHint">Estimated</span></div>
+        <div class="field-main">
+          <input id="receiveAmount" class="amount" readonly tabindex="-1" placeholder="0.00" aria-describedby="receiveUsd">
+          <button id="receiveToken" class="token-btn" type="button" aria-haspopup="listbox" aria-expanded="false"></button>
+        </div>
+        <div class="field-foot">
+          <span class="usd" id="receiveUsd">–</span>
+          <span class="usd" id="receiveMeta"></span>
+        </div>
+        <div id="receiveMenu" class="menu" hidden></div>
+      </div>
+
+      <div class="quote" id="quoteBox" aria-live="polite">
+        <div class="qempty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h6l2 10h10"/><path d="M15 7h6"/><path d="m18 4 3 3-3 3"/></svg>
+          <span>Enter an amount to see a live Jupiter Ultra route.</span>
+        </div>
+      </div>
+
+      <div id="riskGate" class="gate" hidden>
+        <input id="riskAck" type="checkbox">
+        <label for="riskAck">I read the safety flags and understand this token can lose most of its value. Enable the high-risk swap.</label>
+      </div>
+
+      <button id="swapBtn" class="primary" type="button" disabled>Enter an amount</button>
+      <div id="txStatus" class="tx" role="status" aria-live="polite" hidden></div>
+    </section>
+
+    <aside class="panel shield checking" id="shield" aria-labelledby="shield-title">
+      <div class="shield-head">
+        <div>
+          <h2 id="shield-title">Pre-swap safety</h2>
+          <p class="shield-for" id="shieldFor">Checking the token you receive</p>
+        </div>
+        <span id="badge" class="badge checking">Checking</span>
+      </div>
+      <div class="score">
+        <div class="score-top"><span>Safety score</span><strong id="scoreVal">–<small>/100</small></strong></div>
+        <div class="bar unknown" id="scoreBar"><i id="scoreFill"></i><span class="bar-ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
+      </div>
+      <ul class="flags" id="flagList" aria-live="polite">
+        <li class="flag"><span class="flag-ico"></span><div class="flag-body"><div class="sk" style="width:42%"></div><div class="sk" style="width:82%;margin-top:7px"></div></div><span class="flag-val">–</span></li>
+        <li class="flag"><span class="flag-ico"></span><div class="flag-body"><div class="sk" style="width:38%"></div><div class="sk" style="width:74%;margin-top:7px"></div></div><span class="flag-val">–</span></li>
+        <li class="flag"><span class="flag-ico"></span><div class="flag-body"><div class="sk" style="width:46%"></div><div class="sk" style="width:68%;margin-top:7px"></div></div><span class="flag-val">–</span></li>
+        <li class="flag"><span class="flag-ico"></span><div class="flag-body"><div class="sk" style="width:34%"></div><div class="sk" style="width:78%;margin-top:7px"></div></div><span class="flag-val">–</span></li>
+      </ul>
+      <div class="shield-foot">
+        <span class="src" id="sources"><span><i></i>Solana RPC</span><span><i></i>DexScreener</span></span>
+        <time id="checkedAt">–</time>
+      </div>
+    </aside>
+  </div>
+
+  <section class="ledger" aria-label="Fee disclosure">
+    <span class="ledger-label">Fee, in the open</span>
+    <div class="ledger-split">
+      <b>0.50%</b><span>you pay</span><i>→</i><b class="lime">0.40%</b><span>moni</span><i>+</i><b>0.10%</b><span>Jupiter</span>
+    </div>
+    <p>Charged only when a swap settles through the Jupiter referral program. No listing fee, no spread markup, no hidden slippage, no token gating. If the referral account is not initialized, the quote runs fee-free and says so.</p>
+  </section>
+
+  <footer class="foot">
+    <div>Non-custodial. Your keys never leave your wallet. Safety checks are heuristics, not an audit.</div>
+    <div class="foot-links">
+      <a href="https://jup.ag" target="_blank" rel="noopener noreferrer">Jupiter</a>
+      <a href="https://solscan.io" target="_blank" rel="noopener noreferrer">Solscan</a>
+      <a href="/api/health">API health</a>
+    </div>
+  </footer>
+</main>
+
+<script>window.__MONI__ = __MONI_CONFIG__;</script>
+<script type="module">
+const CFG = window.__MONI__ || {};
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+const TOKENS = {
+  SOL: { id: "SOL", mint: "So11111111111111111111111111111111111111112", symbol: "SOL", name: "Solana", decimals: 9, cls: "tok-sol", glyph: "◎" },
+  USDC: { id: "USDC", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", name: "USD Coin", decimals: 6, cls: "tok-usdc", glyph: "$" },
+  USDT: { id: "USDT", mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", symbol: "USDT", name: "Tether", decimals: 6, cls: "tok-usdt", glyph: "₮" },
+  JUP: { id: "JUP", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", symbol: "JUP", name: "Jupiter", decimals: 6, cls: "tok-jup", glyph: "J" },
+  BONK: { id: "BONK", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", symbol: "BONK", name: "Bonk", decimals: 5, cls: "tok-bonk", glyph: "B" },
+  WIF: { id: "WIF", mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", symbol: "WIF", name: "dogwifhat", decimals: 6, cls: "tok-wif", glyph: "W" },
+  JLP: { id: "JLP", mint: "27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4", symbol: "JLP", name: "Jupiter Perps LP", decimals: 6, cls: "tok-jlp", glyph: "L" }
+};
+const ORDER = ["SOL", "USDC", "JUP", "BONK", "WIF", "JLP", "USDT"];
+const ICONS = {
+  chev: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>',
+  check: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 8 3.2 3.2L13 4.6"/></svg>',
+  alert: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.6 14 13H2Z"/><path d="M8 6.4v3.1"/><path d="M8 11.6h.01"/></svg>',
+  x: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg>',
+  info: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7.2v3.4"/><path d="M8 5.2h.01"/></svg>'
+};
+
+const state = {
+  pay: TOKENS.SOL,
+  receive: TOKENS.USDC,
+  amount: "",
+  quote: null,
+  safety: null,
+  wallet: null,
+  busy: false,
+  highRiskAck: false,
+  menuSide: null
+};
+
+const els = {
+  payAmount: $("#payAmount"),
+  receiveAmount: $("#receiveAmount"),
+  payToken: $("#payToken"),
+  receiveToken: $("#receiveToken"),
+  payMenu: $("#payMenu"),
+  receiveMenu: $("#receiveMenu"),
+  payUsd: $("#payUsd"),
+  receiveUsd: $("#receiveUsd"),
+  receiveMeta: $("#receiveMeta"),
+  payHint: $("#payHint"),
+  receiveHint: $("#receiveHint"),
+  presets: $("#presets"),
+  quoteBox: $("#quoteBox"),
+  riskGate: $("#riskGate"),
+  riskAck: $("#riskAck"),
+  swapBtn: $("#swapBtn"),
+  txStatus: $("#txStatus"),
+  shield: $("#shield"),
+  shieldFor: $("#shieldFor"),
+  badge: $("#badge"),
+  scoreVal: $("#scoreVal"),
+  scoreBar: $("#scoreBar"),
+  scoreFill: $("#scoreFill"),
+  flagList: $("#flagList"),
+  sources: $("#sources"),
+  checkedAt: $("#checkedAt"),
+  routeNote: $("#routeNote"),
+  walletBtn: $("#walletBtn"),
+  walletMenu: $("#walletMenu"),
+  walletDisconnect: $("#walletDisconnect")
+};
+
+function escapeHtml(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function short(value, head = 4, tail = 4) {
+  if (!value) return "";
+  return value.length <= head + tail + 1 ? value : value.slice(0, head) + "…" + value.slice(-tail);
+}
+function tokenClass(token) { return token.cls || "tok-custom"; }
+function tokenGlyph(token) { return token.glyph || (token.symbol || "?").slice(0, 1); }
+
+function toAtomic(value, decimals) {
+  if (typeof value !== "string" || !/^\d*\.?\d*$/.test(value) || value === "" || value === ".") return null;
+  if (decimals === null || decimals === undefined) return null;
+  const [whole, frac = ""] = value.split(".");
+  if (frac.length > decimals) return null;
+  const padded = (frac + "0".repeat(decimals)).slice(0, decimals);
+  try {
+    const n = BigInt(whole || "0") * (10n ** BigInt(decimals)) + BigInt(padded || "0");
+    return n > 0n ? n : null;
+  } catch { return null; }
+}
+
+function fromAtomic(raw, decimals) {
+  if (raw === null || raw === undefined || decimals === null || decimals === undefined) return "–";
+  try {
+    const n = BigInt(raw);
+    const base = 10n ** BigInt(decimals);
+    const whole = n / base;
+    const frac = (n % base).toString().padStart(decimals, "0").replace(/0+$/, "");
+    const w = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return frac ? `${w}.${frac}` : w;
+  } catch { return "–"; }
+}
+
+function fromAtomicCompact(raw, decimals) {
+  const s = fromAtomic(raw, decimals);
+  if (s === "–") return s;
+  const [w, f] = s.split(".");
+  if (!f) return w;
+  return `${w}.${f.slice(0, 6)}`;
+}
+
+function isB58(value) { return typeof value === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(value); }
+
+function tokenButtonHtml(token) {
+  return `<span class="token-ico ${tokenClass(token)}">${escapeHtml(tokenGlyph(token))}</span><span class="token-sym">${escapeHtml(token.symbol)}</span><span class="token-chev">${ICONS.chev}</span>`;
+}
+
+function renderTokenButtons() {
+  els.payToken.innerHTML = tokenButtonHtml(state.pay);
+  els.receiveToken.innerHTML = tokenButtonHtml(state.receive);
+  els.payToken.setAttribute("aria-label", `Pay with ${state.pay.symbol}`);
+  els.receiveToken.setAttribute("aria-label", `Receive ${state.receive.symbol}`);
+}
+
+function renderPresets() {
+  const sym = state.pay.symbol;
+  const list = sym === "SOL" ? ["0.1", "0.5", "1"] : (sym === "USDC" || sym === "USDT") ? ["10", "50", "100"] : [];
+  els.presets.innerHTML = list.map((v) => `<button type="button" data-preset="${v}">${v}</button>`).join("");
+}
+
+function setAmount(value) {
+  state.amount = value;
+  els.payAmount.value = value;
+  scheduleQuote();
+}
+
+function scheduleQuote() {
+  clearTimeout(scheduleQuote.timer);
+  scheduleQuote.timer = setTimeout(refreshQuote, 420);
+}
+
+function setStatus(html, kind = "pending") {
+  if (!html) { els.txStatus.hidden = true; els.txStatus.innerHTML = ""; return; }
+  els.txStatus.hidden = false;
+  els.txStatus.className = `tx ${kind}`;
+  els.txStatus.innerHTML = html;
+}
+
+function setBusy(busy) {
+  state.busy = busy;
+  els.swapBtn.classList.toggle("loading", busy);
+  updateButton();
+}
+
+function updateButton() {
+  const s = state.safety;
+  const q = state.quote;
+  if (state.busy) { els.swapBtn.disabled = true; els.swapBtn.textContent = "Working"; return; }
+  if (!state.wallet) { els.swapBtn.disabled = true; els.swapBtn.textContent = "Connect wallet to swap"; return; }
+  if (!s || s.checking) { els.swapBtn.disabled = true; els.swapBtn.textContent = "Checking token safety…"; return; }
+  if (s.verdict === "HIGH RISK" && !state.highRiskAck) { els.swapBtn.disabled = true; els.swapBtn.textContent = "Acknowledge high risk to continue"; return; }
+  if (!q) { els.swapBtn.disabled = true; els.swapBtn.textContent = "Enter an amount"; return; }
+  if (q.error && !q.transaction) {
+    els.swapBtn.disabled = true;
+    els.swapBtn.textContent = /insufficient balance/i.test(q.error) ? "Insufficient balance to swap" : "Quote unavailable";
+    return;
+  }
+  if (!q.transaction) { els.swapBtn.disabled = true; els.swapBtn.textContent = "Refresh quote for signing"; return; }
+  els.swapBtn.disabled = false;
+  els.swapBtn.textContent = `Swap ${state.pay.symbol} for ${state.receive.symbol}`;
+}
+
+/* ---------------- token menu ---------------- */
+
+function allTokens() {
+  return ORDER.map((k) => TOKENS[k]);
+}
+
+function openMenu(side) {
+  state.menuSide = side;
+  const menu = side === "pay" ? els.payMenu : els.receiveMenu;
+  const other = side === "pay" ? state.receive : state.pay;
+  menu.innerHTML = `
+    <input class="menu-search" id="menuSearch" type="text" placeholder="Search or paste a Solana mint" autocomplete="off" spellcheck="false" aria-label="Search tokens">
+    <div class="menu-list" id="menuList" role="listbox"></div>
+    <div class="menu-foot">Any SPL mint works. Paste the address to check it before you swap.</div>`;
+  menu.hidden = false;
+  (side === "pay" ? els.payToken : els.receiveToken).setAttribute("aria-expanded", "true");
+  const search = $("#menuSearch", menu);
+  const list = $("#menuList", menu);
+  const render = () => {
+    const q = search.value.trim();
+    const ql = q.toLowerCase();
+    const rows = allTokens().filter((t) => t.mint !== other.mint && (!q || t.symbol.toLowerCase().includes(ql) || t.name.toLowerCase().includes(ql) || t.mint.toLowerCase().includes(ql)));
+    let html = rows.map((t) => `<button class="menu-item" type="button" role="option" data-mint="${t.mint}">
+      <span class="token-ico ${tokenClass(t)}">${escapeHtml(tokenGlyph(t))}</span>
+      <span class="mi-name">${escapeHtml(t.symbol)} <span style="color:var(--dim);font-weight:400">${escapeHtml(t.name)}</span></span>
+      <span class="mi-mint">${short(t.mint, 4, 4)}</span></button>`).join("");
+    if (q && isB58(q) && !allTokens().some((t) => t.mint === q)) {
+      html += `<button class="menu-item custom" type="button" role="option" data-mint="${escapeHtml(q)}">
+        <span class="token-ico tok-custom">?</span>
+        <span class="mi-name">Use this mint <span style="color:var(--dim);font-weight:400">${short(q, 6, 6)}</span></span>
+        <span class="mi-mint">custom</span></button>`;
+    }
+    if (!html) html = `<div class="menu-empty">No match. Paste a full Solana mint address to use a custom token.</div>`;
+    list.innerHTML = html;
+  };
+  search.addEventListener("input", render);
+  list.addEventListener("click", (event) => {
+    const item = event.target.closest("[data-mint]");
+    if (!item) return;
+    const mint = item.getAttribute("data-mint");
+    const known = allTokens().find((t) => t.mint === mint);
+    selectToken(side, known || { id: mint, mint, symbol: "MINT", name: "Custom SPL token", decimals: null, cls: "tok-custom", glyph: "?" });
+  });
+  render();
+  setTimeout(() => search.focus(), 20);
+  const onDoc = (event) => {
+    if (!menu.contains(event.target) && !(side === "pay" ? els.payToken : els.receiveToken).contains(event.target)) closeMenus();
+  };
+  setTimeout(() => document.addEventListener("pointerdown", onDoc, { once: true }), 0);
+}
+
+function closeMenus() {
+  els.payMenu.hidden = true;
+  els.receiveMenu.hidden = true;
+  els.payToken.setAttribute("aria-expanded", "false");
+  els.receiveToken.setAttribute("aria-expanded", "false");
+  state.menuSide = null;
+}
+
+function selectToken(side, token) {
+  if (side === "pay") {
+    if (token.mint === state.receive.mint) state.receive = state.pay;
+    state.pay = token;
+  } else {
+    if (token.mint === state.pay.mint) state.pay = state.receive;
+    state.receive = token;
+  }
+  closeMenus();
+  renderTokenButtons();
+  renderPresets();
+  state.highRiskAck = false;
+  els.riskAck.checked = false;
+  state.quote = null;
+  renderQuoteEmpty();
+  refreshSafety();
+  scheduleQuote();
+}
+
+/* ---------------- safety ---------------- */
+
+let safetyAbort = null;
+
+function shieldChecking(token) {
+  els.shield.classList.add("checking");
+  els.riskGate.hidden = true;
+  els.badge.className = "badge checking";
+  els.badge.textContent = "Checking";
+  els.shieldFor.textContent = `Checking ${token.symbol} · ${short(token.mint, 6, 6)}`;
+  els.scoreVal.innerHTML = "–<small>/100</small>";
+  els.scoreBar.className = "bar unknown";
+  els.scoreFill.style.width = "0%";
+  els.checkedAt.textContent = "–";
+  els.flagList.innerHTML = `<li class="flag"><span class="flag-ico"></span><div class="flag-body"><div class="sk" style="width:42%"></div><div class="sk" style="width:82%;margin-top:7px"></div></div><span class="flag-val">–</span></li>
+    <li class="flag"><span class="flag-ico"></span><div class="flag-body"><div class="sk" style="width:38%"></div><div class="sk" style="width:74%;margin-top:7px"></div></div><span class="flag-val">–</span></li>
+    <li class="flag"><span class="flag-ico"></span><div class="flag-body"><div class="sk" style="width:46%"></div><div class="sk" style="width:68%;margin-top:7px"></div></div><span class="flag-val">–</span></li>
+    <li class="flag"><span class="flag-ico"></span><div class="flag-body"><div class="sk" style="width:34%"></div><div class="sk" style="width:78%;margin-top:7px"></div></div><span class="flag-val">–</span></li>`;
+}
+
+function flagIcon(level) {
+  if (level === "high") return ICONS.alert;
+  if (level === "caution") return ICONS.alert;
+  if (level === "info") return ICONS.info;
+  return ICONS.check;
+}
+
+function renderSafety() {
+  const s = state.safety;
+  if (!s || s.checking) { shieldChecking(state.receive); return; }
+  els.shield.classList.remove("checking");
+  if (s.error) {
+    els.riskGate.hidden = true;
+    els.badge.className = "badge unknown";
+    els.badge.textContent = "Unverified";
+    els.scoreVal.innerHTML = "–<small>/100</small>";
+    els.scoreBar.className = "bar unknown";
+    els.scoreFill.style.width = "0%";
+    els.flagList.innerHTML = `<li class="flag caution"><span class="flag-ico">${ICONS.alert}</span><div class="flag-body"><b>Safety check failed</b><small>${escapeHtml(s.error)}</small></div><span class="flag-val">Retry</span></li>`;
+    updateButton();
+    return;
+  }
+  const cls = s.verdict === "SAFE" ? "safe" : s.verdict === "CAUTION" ? "caution" : "risk";
+  els.badge.className = `badge ${cls}`;
+  els.badge.textContent = s.verdict;
+  els.shieldFor.textContent = `${s.mint.symbol || state.receive.symbol} · ${short(state.receive.mint, 6, 6)}`;
+  els.scoreVal.innerHTML = `${s.score}<small>/100</small>`;
+  els.scoreBar.className = `bar ${cls}`;
+  els.scoreFill.style.width = `${s.score}%`;
+  if (s.verdict !== "HIGH RISK") {
+    state.highRiskAck = false;
+    els.riskAck.checked = false;
+  }
+  els.riskGate.hidden = s.verdict !== "HIGH RISK";
+  els.flagList.innerHTML = s.flags.map((f) => `<li class="flag ${f.level}">
+    <span class="flag-ico">${flagIcon(f.level)}</span>
+    <div class="flag-body"><b>${escapeHtml(f.label)}</b><small>${escapeHtml(f.detail)}</small></div>
+    <span class="flag-val">${escapeHtml(f.value)}</span>
+  </li>`).join("");
+  const t = new Date(s.checkedAt);
+  els.checkedAt.textContent = Number.isNaN(t.getTime()) ? "just now" : t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  els.sources.innerHTML = s.sources.map((src) => `<span><i class="${src.ok ? "" : "bad"}"></i>${escapeHtml(src.name)}</span>`).join("");
+  const token = state.receive;
+  if (token.decimals === null && s.mint.decimals !== null) token.decimals = s.mint.decimals;
+  if (token.custom && s.mint.symbol) { token.symbol = s.mint.symbol; token.glyph = s.mint.symbol.slice(0, 1); renderTokenButtons(); }
+  updateButton();
+}
+
+async function refreshSafety() {
+  if (safetyAbort) safetyAbort.abort();
+  safetyAbort = new AbortController();
+  const token = state.receive;
+  state.safety = { checking: true };
+  shieldChecking(token);
+  updateButton();
+  try {
+    const response = await fetch(`/api/safety?mint=${encodeURIComponent(token.mint)}`, { signal: safetyAbort.signal });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `Safety check returned HTTP ${response.status}`);
+    state.safety = data;
+    renderSafety();
+    scheduleQuote();
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    state.safety = { error: error.message };
+    renderSafety();
+  }
+}
+
+/* ---------------- quote ---------------- */
+
+let quoteAbort = null;
+
+function renderQuoteEmpty() {
+  els.receiveAmount.value = "";
+  els.receiveUsd.textContent = "–";
+  els.receiveMeta.textContent = "";
+  els.payUsd.textContent = "–";
+  els.quoteBox.innerHTML = `<div class="qempty">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h6l2 10h10"/><path d="M15 7h6"/><path d="m18 4 3 3-3 3"/></svg>
+    <span>Enter an amount to see a live Jupiter Ultra route.</span></div>`;
+  els.routeNote.textContent = "Ultra routing";
+  updateButton();
+}
+
+function quoteLoading() {
+  els.quoteBox.innerHTML = `<div class="qloading"><div class="sk" style="width:72%"></div><div class="sk" style="width:54%"></div><div class="sk" style="width:64%"></div><div class="sk" style="width:47%"></div></div>`;
+  els.routeNote.textContent = "Quoting…";
+}
+
+function renderQuote() {
+  const q = state.quote;
+  if (!q) { renderQuoteEmpty(); return; }
+  const out = fromAtomicCompact(q.outAmount, state.receive.decimals);
+  els.receiveAmount.value = out;
+  els.receiveUsd.textContent = q.outUsdValue != null ? `≈ $${Number(q.outUsdValue).toFixed(2)}` : "–";
+  els.payUsd.textContent = q.inUsdValue != null ? `≈ $${Number(q.inUsdValue).toFixed(2)}` : "–";
+  els.receiveMeta.textContent = q.routePlan && q.routePlan.length ? `${q.routePlan.length} route${q.routePlan.length > 1 ? "s" : ""}` : (q.router || "");
+  const inAmt = Number(q.inAmount) / (10 ** state.pay.decimals);
+  const outAmt = Number(q.outAmount) / (10 ** state.receive.decimals);
+  const rate = inAmt > 0 ? outAmt / inAmt : 0;
+  const impact = Number(q.priceImpactPct || 0) * 100;
+  const feeBps = q.feeBps != null ? Number(q.feeBps) : Number(q.moni?.referral?.feeBps || 0);
+  const feeMint = q.feeMint;
+  let feeText = `${(feeBps / 100).toFixed(2)}%`;
+  if (feeBps > 0 && feeMint) {
+    try {
+      const feeAmount = (BigInt(q.inAmount) * BigInt(feeBps)) / 10000n;
+      if (feeMint === state.pay.mint) feeText += ` · ${fromAtomicCompact(feeAmount, state.pay.decimals)} ${state.pay.symbol}`;
+      else if (feeMint === state.receive.mint) feeText += ` · ${fromAtomicCompact((BigInt(q.outAmount) * BigInt(feeBps)) / 10000n, state.receive.decimals)} ${state.receive.symbol}`;
+      else feeText += ` · ${short(feeMint, 4, 4)}`;
+    } catch { /* display only */ }
+  }
+  const networkLamports = Number(q.signatureFeeLamports || 0) + Number(q.prioritizationFeeLamports || 0);
+  const networkFee = networkLamports > 0 ? `${(networkLamports / 1e9).toFixed(6)} SOL` : "Included";
+  const routeLabels = (q.routePlan || []).map((r) => r.swapInfo && r.swapInfo.label).filter(Boolean);
+  const route = routeLabels.length ? Array.from(new Set(routeLabels)).join(" → ") : (q.router || "Ultra");
+  const fallback = q.moni && q.moni.referral && q.moni.referral.configured && !q.moni.referral.applied;
+  const fallbackText = q.moni && q.moni.referral && q.moni.referral.fallbackReason === "referral_fee_not_applied"
+    ? "0.00% · fee mint account missing"
+    : "0.00% · referral account not initialized";
+  const referralApplied = Boolean(q.moni && q.moni.referral && q.moni.referral.applied);
+  const feeLabel = referralApplied ? "Integrator fee" : feeBps > 0 ? "Jupiter platform fee" : "Fee";
+  const slippage = q.slippageBps != null && Number(q.slippageBps) > 0 ? `${(Number(q.slippageBps) / 100).toFixed(2)}%` : "Ultra dynamic";
+  const rows = [
+    ["Rate", `1 ${state.pay.symbol} = ${rate ? rate.toLocaleString(undefined, { maximumFractionDigits: 6 }) : "–"} ${state.receive.symbol}`],
+    ["Price impact", `${impact >= 0 ? "" : ""}${Math.abs(impact).toFixed(3)}%`],
+    ["Minimum received", `${fromAtomicCompact(q.otherAmountThreshold, state.receive.decimals)} ${state.receive.symbol}`],
+    ["Slippage", slippage],
+    ["Network fee", networkFee],
+    [feeLabel, fallback ? fallbackText : feeText],
+    ["Route", route]
+  ];
+  if (q.error) rows.push(["Order", q.error, true]);
+  els.quoteBox.innerHTML = rows.map(([k, v, warn], i) => `<div class="qrow ${warn || (i === 5 && fallback) ? "warn" : ""}"><span class="k">${k}</span><span class="v">${i === 5 && !fallback && !warn ? `<em>${escapeHtml(v)}</em>` : escapeHtml(v)}</span></div>`).join("");
+  els.routeNote.textContent = q.error ? "Order unavailable" : q.router ? `${q.router} routing` : "Ultra routing";
+  updateButton();
+}
+
+async function refreshQuote() {
+  if (quoteAbort) quoteAbort.abort();
+  const amount = state.amount.trim();
+  const pay = state.pay;
+  const receive = state.receive;
+  if (!amount) { state.quote = null; renderQuoteEmpty(); return; }
+  if (pay.decimals === null || receive.decimals === null) {
+    state.quote = null;
+    els.quoteBox.innerHTML = `<div class="qempty"><span>Reading the mint decimals. This takes a moment.</span></div>`;
+    updateButton();
+    return;
+  }
+  const atomic = toAtomic(amount, pay.decimals);
+  if (atomic === null) {
+    state.quote = null;
+    els.quoteBox.innerHTML = `<div class="qempty"><span>That amount has more decimals than ${pay.symbol} supports.</span></div>`;
+    updateButton();
+    return;
+  }
+  quoteAbort = new AbortController();
+  quoteLoading();
+  updateButton();
+  const params = new URLSearchParams({ inputMint: pay.mint, outputMint: receive.mint, amount: atomic.toString() });
+  if (state.wallet && state.wallet.address) params.set("taker", state.wallet.address);
+  try {
+    const response = await fetch(`/api/quote?${params}`, { signal: quoteAbort.signal });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `Quote returned HTTP ${response.status}`);
+    state.quote = data;
+    renderQuote();
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    state.quote = null;
+    els.quoteBox.innerHTML = `<div class="qempty"><span>${escapeHtml(error.message)}</span></div>`;
+    els.routeNote.textContent = "Quote unavailable";
+    updateButton();
+  }
+}
+
+/* ---------------- wallets ---------------- */
+
+const registered = [];
+const seen = new Set();
+
+function registerWallet(wallet) {
+  if (!wallet || !wallet.name || seen.has(wallet.name)) return;
+  seen.add(wallet.name);
+  registered.push(wallet);
+  if (!state.wallet) renderWalletMenu();
+}
+
+window.addEventListener("wallet-standard:register-wallet", (event) => {
+  try { event.detail({ register: registerWallet }); } catch { /* ignore */ }
+});
+window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: { register: registerWallet, wallets: registered } }));
+
+function legacyWallets() {
+  const out = [];
+  if (window.phantom && window.phantom.solana) out.push({ kind: "legacy", name: "Phantom", provider: window.phantom.solana });
+  if (window.solflare) out.push({ kind: "legacy", name: "Solflare", provider: window.solflare });
+  if (window.backpack) out.push({ kind: "legacy", name: "Backpack", provider: window.backpack });
+  return out;
+}
+
+function walletChoices() {
+  const out = registered.map((w) => ({ kind: "ws", name: w.name, wallet: w }));
+  for (const legacy of legacyWallets()) {
+    if (!out.some((w) => w.name.toLowerCase() === legacy.name.toLowerCase())) out.push(legacy);
+  }
+  return out;
+}
+
+function renderWalletMenu() {
+  const choices = walletChoices();
+  if (state.wallet) {
+    els.walletMenu.innerHTML = `<div class="wallet-empty">Connected with ${escapeHtml(state.wallet.name)}<br><span style="font-family:var(--mono);color:var(--text)">${escapeHtml(state.wallet.address)}</span></div>`;
+  } else if (!choices.length) {
+    els.walletMenu.innerHTML = `<div class="wallet-empty">No Solana wallet detected. Install <a href="https://phantom.app" target="_blank" rel="noopener noreferrer" style="color:var(--lime)">Phantom</a>, <a href="https://solflare.com" target="_blank" rel="noopener noreferrer" style="color:var(--lime)">Solflare</a> or <a href="https://backpack.app" target="_blank" rel="noopener noreferrer" style="color:var(--lime)">Backpack</a>.</div>`;
+  } else {
+    els.walletMenu.innerHTML = choices.map((w) => `<button class="wallet-item" type="button" data-wallet="${escapeHtml(w.name)}"><span class="dot"></span>${escapeHtml(w.name)}<span class="tag">${w.kind === "ws" ? "WALLET STANDARD" : "INJECTED"}</span></button>`).join("");
+  }
+}
+
+async function connectWallet(choice) {
+  try {
+    let address = null;
+    let signFeature = null;
+    if (choice.kind === "ws") {
+      const connect = choice.wallet.features && choice.wallet.features["standard:connect"];
+      if (!connect) throw new Error("This wallet does not expose standard:connect.");
+      const result = await connect.connect();
+      const account = result.accounts && result.accounts[0];
+      if (!account) throw new Error("Wallet returned no account.");
+      address = account.address;
+      signFeature = (account.features && account.features["solana:signTransaction"]) || (choice.wallet.features && choice.wallet.features["solana:signTransaction"]) || null;
+    } else {
+      const result = await choice.provider.connect();
+      const publicKey = (result && result.publicKey) || choice.provider.publicKey;
+      if (!publicKey) throw new Error("Wallet returned no public key.");
+      address = publicKey.toString();
+    }
+    state.wallet = { kind: choice.kind, name: choice.name, address, provider: choice.provider || null, signFeature, wallet: choice.wallet || null };
+    els.walletBtn.textContent = short(address, 4, 4);
+    els.walletBtn.classList.add("connected");
+    els.walletDisconnect.hidden = false;
+    els.walletMenu.hidden = true;
+    setStatus(null);
+    scheduleQuote();
+  } catch (error) {
+    setStatus(`<b>Wallet connection failed</b><span>${escapeHtml(error.message || String(error))}</span>`, "error");
+  }
+}
+
+function disconnectWallet() {
+  try {
+    if (state.wallet && state.wallet.kind === "ws") {
+      const disconnect = state.wallet.wallet && state.wallet.wallet.features && state.wallet.wallet.features["standard:disconnect"];
+      if (disconnect) disconnect.disconnect();
+    } else if (state.wallet && state.wallet.provider && state.wallet.provider.disconnect) {
+      state.wallet.provider.disconnect();
+    }
+  } catch { /* ignore */ }
+  state.wallet = null;
+  els.walletBtn.textContent = "Connect wallet";
+  els.walletBtn.classList.remove("connected");
+  els.walletDisconnect.hidden = true;
+  state.quote = null;
+  renderQuoteEmpty();
+  updateButton();
+}
+
+/* ---------------- signing ---------------- */
+
+function readCompactU16(bytes, offset = 0) {
+  let value = 0;
+  let size = 0;
+  for (let i = 0; i < 3; i += 1) {
+    const b = bytes[offset + i];
+    if (b === undefined) break;
+    value |= (b & 0x7f) << (7 * i);
+    size += 1;
+    if (!(b & 0x80)) break;
+  }
+  return { value, size };
+}
+
+function makeLegacyTransaction(bytes) {
+  const { value: signatures, size } = readCompactU16(bytes, 0);
+  const messageStart = size + signatures * 64;
+  const message = bytes.slice(messageStart);
+  return {
+    version: message[0] === 0x80 ? 0 : "legacy",
+    serialize: () => bytes,
+    message: { serialize: () => message },
+    signatures: []
+  };
+}
+
+async function signTransactionBytes(bytes) {
+  const wallet = state.wallet;
+  if (!wallet) throw new Error("Connect a wallet first.");
+  if (wallet.kind === "ws") {
+    if (!wallet.signFeature) throw new Error("This wallet does not expose solana:signTransaction.");
+    const result = await wallet.signFeature.signTransaction({ transaction: bytes, chain: "solana:mainnet" });
+    const first = Array.isArray(result) ? result[0] : result;
+    if (!first || !first.signedTransaction) throw new Error("Wallet returned no signed transaction.");
+    return first.signedTransaction;
+  }
+  const signed = await wallet.provider.signTransaction(makeLegacyTransaction(bytes));
+  if (signed && typeof signed.serialize === "function") return new Uint8Array(signed.serialize());
+  if (signed instanceof Uint8Array) return signed;
+  throw new Error("Wallet returned an unsupported transaction format. Try a Wallet Standard wallet.");
+}
+
+async function doSwap() {
+  if (state.busy || !state.quote || !state.quote.transaction) return;
+  setBusy(true);
+  setStatus(`<b>Waiting for your wallet</b><span>Approve the transaction in ${escapeHtml(state.wallet.name)}.</span>`, "pending");
+  try {
+    const bytes = Uint8Array.from(atob(state.quote.transaction), (c) => c.charCodeAt(0));
+    const signed = await signTransactionBytes(bytes);
+    let binary = "";
+    for (let i = 0; i < signed.length; i += 0x8000) binary += String.fromCharCode(...signed.subarray(i, i + 0x8000));
+    setStatus(`<b>Submitting to Jupiter Ultra</b><span>Landing and confirming the transaction.</span>`, "pending");
+    const response = await fetch("/api/execute", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ signedTransaction: btoa(binary), requestId: state.quote.requestId })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || `Execute returned HTTP ${response.status}`);
+    if (data.status === "Success" && data.signature) {
+      setStatus(`<b>Settled on Solana</b><a href="https://solscan.io/tx/${encodeURIComponent(data.signature)}" target="_blank" rel="noopener noreferrer">View on Solscan ↗</a><span class="sig">${escapeHtml(data.signature)}</span>`, "success");
+    } else {
+      setStatus(`<b>Swap did not settle</b><span>${escapeHtml(data.error || "Jupiter returned a failed status.")}</span>`, "error");
+    }
+    state.quote = null;
+    scheduleQuote();
+  } catch (error) {
+    setStatus(`<b>Swap failed</b><span>${escapeHtml(error.message || String(error))}</span>`, "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+/* ---------------- events ---------------- */
+
+els.payToken.addEventListener("click", () => { if (state.menuSide === "pay") closeMenus(); else { closeMenus(); openMenu("pay"); } });
+els.receiveToken.addEventListener("click", () => { if (state.menuSide === "receive") closeMenus(); else { closeMenus(); openMenu("receive"); } });
+els.payAmount.addEventListener("input", () => {
+  let v = els.payAmount.value.replace(/,/g, "").replace(/[^\d.]/g, "");
+  const parts = v.split(".");
+  if (parts.length > 2) v = parts[0] + "." + parts.slice(1).join("");
+  els.payAmount.value = v;
+  state.amount = v;
+  scheduleQuote();
+});
+els.presets.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-preset]");
+  if (button) setAmount(button.getAttribute("data-preset"));
+});
+$("#flip").addEventListener("click", () => {
+  const pay = state.pay;
+  state.pay = state.receive;
+  state.receive = pay;
+  state.highRiskAck = false;
+  els.riskAck.checked = false;
+  state.quote = null;
+  renderTokenButtons();
+  renderPresets();
+  renderQuoteEmpty();
+  refreshSafety();
+  scheduleQuote();
+});
+els.riskAck.addEventListener("change", () => { state.highRiskAck = els.riskAck.checked; updateButton(); });
+els.swapBtn.addEventListener("click", doSwap);
+els.walletBtn.addEventListener("click", () => {
+  renderWalletMenu();
+  els.walletMenu.hidden = !els.walletMenu.hidden;
+});
+els.walletDisconnect.addEventListener("click", disconnectWallet);
+els.walletMenu.addEventListener("click", (event) => {
+  const item = event.target.closest("[data-wallet]");
+  if (!item) return;
+  const choice = walletChoices().find((w) => w.name === item.getAttribute("data-wallet"));
+  if (choice) connectWallet(choice);
+});
+document.addEventListener("pointerdown", (event) => {
+  if (!els.walletMenu.hidden && !els.walletMenu.contains(event.target) && !els.walletBtn.contains(event.target)) els.walletMenu.hidden = true;
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") { closeMenus(); els.walletMenu.hidden = true; }
+});
+
+/* ---------------- boot ---------------- */
+
+renderTokenButtons();
+renderPresets();
+renderQuoteEmpty();
+updateButton();
+refreshSafety();
+if (CFG.referralConfigured === false) {
+  els.routeNote.textContent = "Fee-free preview";
+  const pill = document.querySelector(".fee-pill");
+  if (pill) {
+    pill.textContent = "fee-free preview";
+    pill.style.color = "var(--amber)";
+    pill.style.borderColor = "rgba(243,180,95,.3)";
+    pill.style.background = "var(--amber-soft)";
+  }
+}
+</script>
+</body>
+</html>

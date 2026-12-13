@@ -1,0 +1,995 @@
+/**
+ * moni-swap — Rug-Safe Solana Instant Swap
+ * Cloudflare Worker. Zero runtime dependencies.
+ *
+ * Routes
+ *   GET  /                      landing app
+ *   GET  /api/health            service + referral config
+ *   GET  /api/safety?mint=      live mint + market safety shield
+ *   GET  /api/quote?...         Jupiter Ultra order proxy (referral injected)
+ *   POST /api/execute           Jupiter Ultra execute proxy
+ *   GET  /robots.txt /sitemap.xml /favicon.svg /og.png /manifest.webmanifest
+ */
+
+const VERSION = "1.0.0";
+const PROGRAM_ID = "REFER4ZgmyYx9c6He5XfaTMiGfdLwRnkV4RPp9t9iF3";
+const ULTRA_PROJECT = "DkiqsTrw1u1bYFumumC7sCG2S8K25qc2vemJFHyW2wJc";
+const REFERRAL_FEE_BPS = 50;
+const JUP_BASE = "https://api.jup.ag/swap/v2";
+const DEXSCREENER = "https://api.dexscreener.com/latest/dex/tokens";
+const DEFAULT_RPC = "https://solana-rpc.publicnode.com";
+const FALLBACK_RPCS = [
+  "https://solana-rpc.publicnode.com",
+  "https://solana.api.pocket.network",
+  "https://solana-mainnet.gateway.tatum.io",
+  "https://api.mainnet-beta.solana.com",
+];
+const WSOL = "So11111111111111111111111111111111111111112";
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+/* Build injects these two string literals. */
+const PAGE_HTML = "__PAGE_HTML__";
+const OG_PNG_B64 = "__OG_PNG_B64__";
+const FONT_SPACE_B64 = "__FONT_SPACE_B64__";
+const FONT_MONO_REG_B64 = "__FONT_MONO_REG_B64__";
+const FONT_MONO_MED_B64 = "__FONT_MONO_MED_B64__";
+
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#07080a"/><path d="M32 11.5 48.5 18v12.2c0 10.4-7 18.1-16.5 22.3-9.5-4.2-16.5-11.9-16.5-22.3V18Z" fill="none" stroke="#c9f26d" stroke-width="3"/><path d="m22.8 32.7 6.2 6.2 12.4-13.4" fill="none" stroke="#c9f26d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+const SECURITY_HEADERS = {
+  "content-security-policy":
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "permissions-policy": "camera=(), microphone=(), geolocation=()",
+  "cross-origin-opener-policy": "same-origin",
+};
+
+const BLUE_CHIPS = new Map([
+  [WSOL, { symbol: "SOL", mintNote: "Wrapped SOL has no mint authority.", freezeNote: "Wrapped SOL has no freeze authority." }],
+  [USDC, { symbol: "USDC", mintNote: "Circle can mint new USDC as issuer policy.", freezeNote: "Circle can freeze regulated accounts; standard for USDC." }],
+  ["Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", { symbol: "USDT", mintNote: "Tether can mint new USDT as issuer policy.", freezeNote: "Tether can freeze accounts; standard for USDT." }],
+  ["JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", { symbol: "JUP", mintNote: "Established Jupiter governance token.", freezeNote: "Established Jupiter governance token." }],
+  ["DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", { symbol: "BONK", mintNote: "Established community token.", freezeNote: "Established community token." }],
+  ["EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", { symbol: "WIF", mintNote: "Established community token.", freezeNote: "Established community token." }],
+  ["27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4", { symbol: "JLP", mintNote: "Jupiter Perps LP token.", freezeNote: "Jupiter Perps LP token." }],
+]);
+
+const B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const B58_MAP = new Map(Array.from(B58_ALPHABET, (c, i) => [c, BigInt(i)]));
+
+function b58decode(value) {
+  if (typeof value !== "string" || value.length < 32 || value.length > 44) return null;
+  let zeros = 0;
+  while (zeros < value.length && value[zeros] === "1") zeros += 1;
+  let n = 0n;
+  for (const ch of value) {
+    const digit = B58_MAP.get(ch);
+    if (digit === undefined) return null;
+    n = n * 58n + digit;
+  }
+  const tail = [];
+  while (n > 0n) {
+    tail.push(Number(n & 255n));
+    n >>= 8n;
+  }
+  tail.reverse();
+  const out = new Uint8Array(zeros + tail.length);
+  out.set(tail, zeros);
+  return out.length === 32 ? out : null;
+}
+
+function isPubkey(value) {
+  return b58decode(value) !== null;
+}
+
+function bytesToB64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function b64ToBytes(value) {
+  const binary = atob(value);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function num(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function compact(value) {
+  const n = num(value);
+  if (n === null) return "—";
+  const abs = Math.abs(n);
+  if (abs >= 1e9) return `${(n / 1e9).toFixed(abs >= 1e11 ? 0 : 2)}B`;
+  if (abs >= 1e6) return `${(n / 1e6).toFixed(abs >= 1e8 ? 0 : 2)}M`;
+  if (abs >= 1e3) return `${(n / 1e3).toFixed(abs >= 1e5 ? 0 : 1)}k`;
+  const fixed = n.toFixed(abs >= 10 ? 2 : 4);
+  return fixed.includes(".") ? fixed.replace(/0+$/, "").replace(/\.$/, "") : fixed;
+}
+
+function usd(value) {
+  const n = num(value);
+  if (n === null) return "—";
+  if (Math.abs(n) >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (Math.abs(n) >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+  if (Math.abs(n) >= 1e3) return `$${(n / 1e3).toFixed(1)}k`;
+  if (Math.abs(n) >= 1) return `$${n.toFixed(2)}`;
+  return `$${n.toFixed(4)}`;
+}
+
+function json(data, status = 200, extra = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      ...SECURITY_HEADERS,
+      ...extra,
+    },
+  });
+}
+
+function fail(status, code, message, extra = {}) {
+  return json({ error: message, code, ...extra }, status);
+}
+
+function cfgFrom(env) {
+  const rawReferral = (env && env.REFERRAL_ACCOUNT ? String(env.REFERRAL_ACCOUNT) : "").trim();
+  const referralAccount = isPubkey(rawReferral) ? rawReferral : "";
+  return {
+    referralAccount,
+    referralConfigError: rawReferral && !referralAccount ? "REFERRAL_ACCOUNT is not a valid Solana public key" : null,
+    jupKey: (env && env.JUP_API_KEY ? String(env.JUP_API_KEY) : "").trim(),
+    jupBase: ((env && env.JUP_BASE_URL ? String(env.JUP_BASE_URL) : JUP_BASE) || JUP_BASE).replace(/\/+$/, ""),
+    rpc: ((env && env.SOLANA_RPC_URL ? String(env.SOLANA_RPC_URL) : DEFAULT_RPC) || DEFAULT_RPC).replace(/\/+$/, ""),
+    dsBase: ((env && env.DEXSCREENER_BASE_URL ? String(env.DEXSCREENER_BASE_URL) : DEXSCREENER) || DEXSCREENER).replace(/\/+$/, ""),
+    throttle: !(env && String(env.MONI_THROTTLE) === "0"),
+  };
+}
+
+function originFrom(request, env) {
+  const configured = env && env.PUBLIC_ORIGIN ? String(env.PUBLIC_ORIGIN).trim() : "";
+  if (configured) return configured.replace(/\/+$/, "");
+  const url = new URL(request.url);
+  return `${url.protocol}//${url.host}`;
+}
+
+async function fetchJson(url, options = {}, timeoutMs = 12000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const started = Date.now();
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    const text = await response.text();
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+    return {
+      ok: response.ok,
+      status: response.status,
+      data,
+      text,
+      ms: Date.now() - started,
+      retryAfter: response.headers.get("retry-after"),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Rate control                                                        */
+/* ------------------------------------------------------------------ */
+
+const orderGate = { last: 0 };
+const ipBuckets = new Map();
+
+async function waitForOrderSlot(cfg) {
+  if (!cfg.throttle) return;
+  const minGap = cfg.jupKey ? 1100 : 2100;
+  const now = Date.now();
+  const scheduled = Math.max(now, orderGate.last + minGap);
+  const wait = scheduled - now;
+  if (wait > 7000) {
+    const error = new Error("Jupiter quote budget is busy. Try again in a few seconds.");
+    error.code = "quote_busy";
+    throw error;
+  }
+  orderGate.last = scheduled;
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+}
+
+function clientIp(request) {
+  return (
+    request.headers.get("cf-connecting-ip") ||
+    request.headers.get("x-forwarded-for") ||
+    "local"
+  );
+}
+
+function allowIp(request, cfg, bucket, max, windowMs) {
+  if (!cfg.throttle) return true;
+  const key = `${bucket}:${clientIp(request)}`;
+  const now = Date.now();
+  const entry = ipBuckets.get(key);
+  if (!entry || entry.reset <= now) {
+    ipBuckets.set(key, { count: 1, reset: now + windowMs });
+    if (ipBuckets.size > 5000) ipBuckets.clear();
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= max;
+}
+
+/* ------------------------------------------------------------------ */
+/* Safety shield                                                       */
+/* ------------------------------------------------------------------ */
+
+const safetyCache = new Map();
+
+function cacheGet(key) {
+  const entry = safetyCache.get(key);
+  if (entry && entry.expires > Date.now()) return entry.value;
+  if (entry) safetyCache.delete(key);
+  return null;
+}
+
+function cacheSet(key, value, ttlMs = 30000) {
+  if (safetyCache.size > 250) safetyCache.clear();
+  safetyCache.set(key, { value, expires: Date.now() + ttlMs });
+}
+
+async function readMint(mint, cfg) {
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "getAccountInfo",
+    params: [mint, { encoding: "jsonParsed" }],
+  });
+  const endpoints = cfg.rpc === DEFAULT_RPC ? FALLBACK_RPCS : [cfg.rpc];
+  let lastError = null;
+  let result = null;
+  for (const rpcUrl of endpoints) {
+    try {
+      const res = await fetchJson(
+        rpcUrl,
+        { method: "POST", headers: { "content-type": "application/json" }, body },
+        4500
+      );
+      if (res.ok && !(res.data && res.data.error)) {
+        result = res;
+        break;
+      }
+      lastError = new Error(
+        (res.data && res.data.error && res.data.error.message) ||
+          `Solana RPC returned HTTP ${res.status}`
+      );
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  if (!result) throw lastError || new Error("Solana RPC unavailable");
+  const value = result.data && result.data.result && result.data.result.value;
+  if (!value) {
+    return { exists: false, isMint: false, isToken2022: false, ms: result.ms };
+  }
+  const parsed = value.data && value.data.parsed;
+  const info = parsed && parsed.info;
+  const isToken2022 = value.owner === "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+  if (!parsed || parsed.type !== "mint" || !info) {
+    return {
+      exists: true,
+      isMint: false,
+      isToken2022,
+      owner: value.owner,
+      ms: result.ms,
+    };
+  }
+  const extensions = Array.isArray(info.extensions) ? info.extensions : [];
+  const ext = (name) => {
+    const found = extensions.find((item) => item && item.extension === name);
+    return found ? found.state : null;
+  };
+  const permanent = ext("permanentDelegate");
+  const transfer = ext("transferFeeConfig");
+  const defaultState = ext("defaultAccountState");
+  const newer = transfer && (transfer.newerTransferFee || transfer.olderTransferFee);
+  return {
+    exists: true,
+    isMint: true,
+    isToken2022,
+    owner: value.owner,
+    decimals: Number.isInteger(info.decimals) ? info.decimals : null,
+    supply: info.supply || null,
+    mintAuthority: info.mintAuthority || null,
+    freezeAuthority: info.freezeAuthority || null,
+    isInitialized: info.isInitialized !== false,
+    permanentDelegate: (permanent && permanent.delegate) || null,
+    transferFeeBps: newer ? Number(newer.transferFeeBasisPoints) || 0 : 0,
+    defaultFrozen: Boolean(defaultState && defaultState.accountState === "frozen"),
+    ms: result.ms,
+  };
+}
+
+async function readMarket(mint, cfg) {
+  const result = await fetchJson(`${cfg.dsBase}/${mint}`, { headers: { accept: "application/json" } }, 9000);
+  if (!result.ok) {
+    throw new Error(`DexScreener returned HTTP ${result.status}`);
+  }
+  const pairs = (result.data && result.data.pairs) || [];
+  const solana = pairs.filter((pair) => pair && pair.chainId === "solana" && pair.baseToken);
+  if (!solana.length) return { market: null, ms: result.ms };
+  solana.sort((a, b) => (num(b.liquidity && b.liquidity.usd) || 0) - (num(a.liquidity && a.liquidity.usd) || 0));
+  const pair = solana[0];
+  const created = num(pair.pairCreatedAt);
+  const now = Date.now();
+  const buys = pair.txns && pair.txns.h24 ? num(pair.txns.h24.buys) : null;
+  const sells = pair.txns && pair.txns.h24 ? num(pair.txns.h24.sells) : null;
+  const totalLiquidityUsd = solana.reduce((sum, item) => sum + (num(item.liquidity && item.liquidity.usd) || 0), 0);
+  return {
+    ms: result.ms,
+    market: {
+      dex: pair.dexId || null,
+      pairAddress: pair.pairAddress || null,
+      url: pair.url || null,
+      symbol: pair.baseToken.symbol || null,
+      name: pair.baseToken.name || null,
+      priceUsd: num(pair.priceUsd),
+      liquidityUsd: num(pair.liquidity && pair.liquidity.usd),
+      totalLiquidityUsd,
+      fdv: num(pair.fdv) ?? num(pair.marketCap),
+      marketCap: num(pair.marketCap),
+      volume24h: num(pair.volume && pair.volume.h24),
+      priceChange24h: num(pair.priceChange && pair.priceChange.h24),
+      buys24h: buys,
+      sells24h: sells,
+      pairCreatedAt: created,
+      ageHours: created ? Math.max(0, (now - created) / 3600000) : null,
+      socials: pair.info && Array.isArray(pair.info.socials) ? pair.info.socials.length : 0,
+      websites: pair.info && Array.isArray(pair.info.websites) ? pair.info.websites.length : 0,
+      imageUrl: (pair.info && pair.info.imageUrl) || null,
+      pairCount: solana.length,
+    },
+  };
+}
+
+function assess(mintAddress, mint, market, sources) {
+  const flags = [];
+  const add = (level, code, label, value, detail) => {
+    flags.push({ level, code, label, value, detail });
+  };
+  const blue = BLUE_CHIPS.get(mintAddress);
+
+  if (!mint) {
+    add("caution", "rpc_unavailable", "Mint account", "Unreadable", "Solana RPC did not answer. Authority checks are unavailable.");
+  } else if (!mint.exists) {
+    add("high", "mint_not_found", "Mint account", "Missing", "No account exists at this address on Solana mainnet.");
+  } else if (!mint.isMint) {
+    add("high", "not_a_mint", "Mint account", "Not an SPL mint", "This address is not a token mint account.");
+  } else {
+    const supplyUnits = mint.supply !== null && mint.decimals !== null ? Number(mint.supply) / 10 ** mint.decimals : null;
+    const supplyLabel = supplyUnits !== null ? `${compact(supplyUnits)} ${(market && market.symbol) || (blue && blue.symbol) || "token"} supply` : "Supply unavailable";
+    add(
+      "ok",
+      "mint_account",
+      "Mint account",
+      mint.isToken2022 ? "Token-2022" : "SPL Token",
+      `${supplyLabel} · ${mint.decimals ?? "?"} decimals`
+    );
+
+    if (mint.mintAuthority) {
+      if (blue) {
+        add("info", "mint_authority", "Mint authority", "Issuer-held", blue.mintNote);
+      } else {
+        add("high", "mint_authority", "Mint authority", "Live", "The issuer can mint unlimited new supply at any time.");
+      }
+    } else {
+      add("ok", "mint_authority", "Mint authority", "Renounced", "No account can mint new supply.");
+    }
+
+    if (mint.freezeAuthority) {
+      if (blue) {
+        add("info", "freeze_authority", "Freeze authority", "Issuer-held", blue.freezeNote);
+      } else {
+        add("high", "freeze_authority", "Freeze authority", "Live", "The issuer can freeze your token account and block transfers.");
+      }
+    } else {
+      add("ok", "freeze_authority", "Freeze authority", "Renounced", "No account can freeze your token account.");
+    }
+
+    if (mint.permanentDelegate) {
+      add("high", "permanent_delegate", "Permanent delegate", "Live", "A Token-2022 delegate can move tokens out of any holder account.");
+    }
+    if (mint.defaultFrozen) {
+      add("high", "default_frozen", "Default account state", "Frozen", "New token accounts start frozen and need the issuer to unfreeze them.");
+    }
+    if (mint.transferFeeBps > 0) {
+      add(
+        "caution",
+        "transfer_fee",
+        "Transfer fee",
+        `${(mint.transferFeeBps / 100).toFixed(2)}%`,
+        "Token-2022 takes this fee on every transfer, including swaps."
+      );
+    }
+    if (!mint.isInitialized) {
+      add("high", "not_initialized", "Mint state", "Uninitialized", "The mint account is not initialized.");
+    }
+  }
+
+  if (!market) {
+    add("caution", "no_market", "Liquidity", "No pair found", "DexScreener has no Solana pair for this mint. Liquidity is unverified.");
+    add("caution", "pair_age", "Pair age", "Unknown", "No pair creation date is available.");
+    add("caution", "trade_balance", "24h buys / sells", "No trades", "No 24-hour trade data is available.");
+  } else {
+    const liquidity = market.liquidityUsd;
+    if (liquidity === null) {
+      add("caution", "liquidity", "Liquidity", "Unknown", "DexScreener did not report liquidity.");
+    } else if (liquidity < 10000) {
+      add("high", "thin_liquidity", "Liquidity", usd(liquidity), "Under $10k: a small sell can move the price sharply.");
+    } else if (liquidity < 50000) {
+      add("caution", "low_liquidity", "Liquidity", usd(liquidity), "Under $50k: expect meaningful slippage on size.");
+    } else {
+      add("ok", "liquidity", "Liquidity", usd(liquidity), `Deepest pair on ${market.dex || "DexScreener"}.`);
+    }
+
+    if (market.ageHours === null) {
+      add("caution", "pair_age", "Pair age", "Unknown", "No pair creation date is available.");
+    } else if (market.ageHours < 24) {
+      add("high", "new_pair", "Pair age", `${market.ageHours.toFixed(1)}h`, "Under 24 hours old: extremely young for a live market.");
+    } else if (market.ageHours < 168) {
+      add("caution", "young_pair", "Pair age", `${(market.ageHours / 24).toFixed(1)}d`, "Under 7 days old: still in the high-attrition window.");
+    } else {
+      add("ok", "pair_age", "Pair age", `${(market.ageHours / 24).toFixed(1)}d`, "Past the first-week washout window.");
+    }
+
+    const buys = market.buys24h;
+    const sells = market.sells24h;
+    if (buys === null || sells === null || buys + sells < 20) {
+      add("caution", "trade_balance", "24h buys / sells", "Thin sample", "Too few trades to judge order flow.");
+    } else {
+      const ratio = buys / Math.max(1, sells);
+      const label = `${buys} / ${sells}`;
+      if (ratio < 0.33) {
+        add("high", "sell_pressure", "24h buys / sells", label, "Sells outnumber buys more than 3:1. Exit liquidity is thin.");
+      } else if (ratio < 0.6) {
+        add("caution", "sell_skew", "24h buys / sells", label, "Sell pressure is elevated.");
+      } else {
+        add("ok", "trade_balance", "24h buys / sells", label, `Buy/sell ratio ${ratio.toFixed(2)}.`);
+      }
+    }
+
+    const effectiveLiquidity = market.totalLiquidityUsd || market.liquidityUsd;
+    if (market.fdv && effectiveLiquidity) {
+      const ratio = market.fdv / effectiveLiquidity;
+      if (ratio > 100 && blue) {
+        add(
+          "info",
+          "fdv_liquidity",
+          "FDV / liquidity",
+          `${ratio.toFixed(0)}×`,
+          `Large-cap asset: FDV ${usd(market.fdv)} against ${usd(effectiveLiquidity)} across ${market.pairCount} pairs. Informational, not an exit-liquidity warning.`
+        );
+      } else if (ratio > 100) {
+        add("caution", "fdv_liquidity", "FDV / liquidity", `${ratio.toFixed(0)}×`, "Valuation is over 100× the available liquidity.");
+      } else {
+        add("ok", "fdv_liquidity", "FDV / liquidity", `${ratio.toFixed(1)}×`, `FDV ${usd(market.fdv)} against ${usd(effectiveLiquidity)} liquidity.`);
+      }
+    } else {
+      add("caution", "fdv_liquidity", "FDV / liquidity", "Unknown", "FDV or liquidity is missing from the pair data.");
+    }
+  }
+
+  const high = flags.filter((flag) => flag.level === "high").length;
+  const caution = flags.filter((flag) => flag.level === "caution").length;
+  const score = Math.max(0, Math.min(100, 100 - high * 40 - caution * 15));
+  const verdict = high > 0 ? "HIGH RISK" : caution > 0 ? "CAUTION" : "SAFE";
+  const order = { high: 0, caution: 1, info: 2, ok: 3 };
+  flags.sort((a, b) => order[a.level] - order[b.level]);
+
+  return { verdict, score, flags, counts: { high, caution, info: flags.filter((f) => f.level === "info").length } };
+}
+
+async function safetyFor(mint, cfg) {
+  const cacheKey = `${cfg.rpc}|${mint}`;
+  const cached = cacheGet(cacheKey);
+  if (cached) return { ...cached, cache: "hit" };
+
+  const started = Date.now();
+  const [mintResult, marketResult] = await Promise.allSettled([readMint(mint, cfg), readMarket(mint, cfg)]);
+  const mintData = mintResult.status === "fulfilled" ? mintResult.value : null;
+  const marketData = marketResult.status === "fulfilled" ? marketResult.value : null;
+  const market = marketData ? marketData.market : null;
+
+  const sources = [
+    {
+      name: "Solana RPC",
+      ok: mintResult.status === "fulfilled",
+      ms: mintData ? mintData.ms : null,
+      error: mintResult.status === "rejected" ? String(mintResult.reason && mintResult.reason.message) : null,
+    },
+    {
+      name: "DexScreener",
+      ok: marketResult.status === "fulfilled",
+      ms: marketData ? marketData.ms : null,
+      error: marketResult.status === "rejected" ? String(marketResult.reason && marketResult.reason.message) : null,
+    },
+  ];
+
+  const verdict = assess(mint, mintData, market, sources);
+  const payload = {
+    mint: {
+      address: mint,
+      symbol: (market && market.symbol) || (mintData && mintData.symbol) || null,
+      name: (market && market.name) || null,
+      decimals: mintData ? mintData.decimals ?? null : null,
+      supply: mintData ? mintData.supply ?? null : null,
+      mintAuthority: mintData ? mintData.mintAuthority ?? null : null,
+      freezeAuthority: mintData ? mintData.freezeAuthority ?? null : null,
+      isToken2022: mintData ? Boolean(mintData.isToken2022) : null,
+      isMint: mintData ? Boolean(mintData.isMint) : null,
+    },
+    market,
+    verdict: verdict.verdict,
+    score: verdict.score,
+    flags: verdict.flags,
+    counts: verdict.counts,
+    sources,
+    checkedAt: new Date().toISOString(),
+    elapsedMs: Date.now() - started,
+    cache: "miss",
+  };
+  cacheSet(cacheKey, payload, 30000);
+  return payload;
+}
+
+/* ------------------------------------------------------------------ */
+/* Jupiter order + execute                                             */
+/* ------------------------------------------------------------------ */
+
+function orderUrl(cfg, inputMint, outputMint, amount, taker, slippageBps, withReferral) {
+  const params = new URLSearchParams();
+  params.set("inputMint", inputMint);
+  params.set("outputMint", outputMint);
+  params.set("amount", amount);
+  if (taker) params.set("taker", taker);
+  if (slippageBps !== null) params.set("slippageBps", String(slippageBps));
+  if (withReferral) {
+    params.set("referralAccount", cfg.referralAccount);
+    params.set("referralFee", String(REFERRAL_FEE_BPS));
+  }
+  return `${cfg.jupBase}/order?${params.toString()}`;
+}
+
+async function jupFetch(cfg, url, init = {}) {
+  const headers = { accept: "application/json", ...(init.headers || {}) };
+  if (cfg.jupKey) headers["x-api-key"] = cfg.jupKey;
+  return fetchJson(url, { ...init, headers }, 15000);
+}
+
+async function handleQuote(url, request, cfg) {
+  if (!allowIp(request, cfg, "quote", 30, 60000)) {
+    return fail(429, "rate_limited", "Too many quote requests. Try again in a minute.", {
+      retryAfter: "60",
+    });
+  }
+  const inputMint = url.searchParams.get("inputMint");
+  const outputMint = url.searchParams.get("outputMint");
+  const amountRaw = url.searchParams.get("amount");
+  const taker = url.searchParams.get("taker");
+  const slippageRaw = url.searchParams.get("slippageBps");
+
+  if (!inputMint || !isPubkey(inputMint)) {
+    return fail(400, "invalid_input_mint", "inputMint must be a valid Solana mint address.");
+  }
+  if (!outputMint || !isPubkey(outputMint)) {
+    return fail(400, "invalid_output_mint", "outputMint must be a valid Solana mint address.");
+  }
+  if (inputMint === outputMint) {
+    return fail(400, "same_mint", "inputMint and outputMint must differ.");
+  }
+  if (!amountRaw || !/^\d{1,18}$/.test(amountRaw)) {
+    return fail(400, "invalid_amount", "amount must be a positive integer in atomic units (no decimals).");
+  }
+  const amount = BigInt(amountRaw);
+  if (amount <= 0n || amount > 10n ** 18n) {
+    return fail(400, "invalid_amount", "amount must be between 1 and 10^18 atomic units.");
+  }
+  if (taker && !isPubkey(taker)) {
+    return fail(400, "invalid_taker", "taker must be a valid Solana public key.");
+  }
+  let slippageBps = null;
+  if (slippageRaw !== null) {
+    if (!/^\d{1,4}$/.test(slippageRaw)) {
+      return fail(400, "invalid_slippage", "slippageBps must be an integer between 0 and 10000.");
+    }
+    slippageBps = Number(slippageRaw);
+    if (slippageBps > 10000) {
+      return fail(400, "invalid_slippage", "slippageBps must be an integer between 0 and 10000.");
+    }
+  }
+
+  const started = Date.now();
+  try {
+    await waitForOrderSlot(cfg);
+  } catch (error) {
+    return fail(429, "quote_busy", error.message, { retryAfter: "5" });
+  }
+
+  const referralConfigured = Boolean(cfg.referralAccount);
+  let upstream = await jupFetch(
+    cfg,
+    orderUrl(cfg, inputMint, outputMint, amount.toString(), taker, slippageBps, referralConfigured)
+  );
+  let referralApplied = referralConfigured;
+  let fallbackReason = null;
+
+  if (
+    referralConfigured &&
+    upstream.status === 400 &&
+    upstream.data &&
+    typeof upstream.data.error === "string" &&
+    /referralAccount/i.test(upstream.data.error)
+  ) {
+    const firstError = upstream.data.error;
+    upstream = await jupFetch(
+      cfg,
+      orderUrl(cfg, inputMint, outputMint, amount.toString(), taker, slippageBps, false)
+    );
+    referralApplied = false;
+    fallbackReason = "referral_account_not_initialized";
+    if (upstream.ok) {
+      fallbackReason = "referral_account_not_initialized";
+    } else {
+      return fail(502, "upstream_error", upstream.data && upstream.data.error ? upstream.data.error : `Jupiter returned HTTP ${upstream.status}`, {
+        upstreamStatus: upstream.status,
+        referral: { configured: true, applied: false, firstError },
+      });
+    }
+  }
+
+  if (!upstream.ok) {
+    return fail(
+      upstream.status === 429 ? 429 : 502,
+      upstream.status === 429 ? "upstream_rate_limited" : "upstream_error",
+      (upstream.data && upstream.data.error) || `Jupiter returned HTTP ${upstream.status}`,
+      { upstreamStatus: upstream.status, retryAfter: upstream.retryAfter || undefined }
+    );
+  }
+
+  const data = upstream.data;
+  if (!data || typeof data !== "object") {
+    return fail(502, "upstream_invalid", "Jupiter returned a non-JSON order response.");
+  }
+
+  // A referral account can exist while the fee ATA for Jupiter's chosen feeMint
+  // is missing. In that case the order still succeeds but pays us nothing.
+  // Trust the response's feeBps over our request parameters.
+  if (
+    referralApplied &&
+    !data.error &&
+    Number.isFinite(Number(data.feeBps)) &&
+    Number(data.feeBps) < REFERRAL_FEE_BPS
+  ) {
+    referralApplied = false;
+    fallbackReason = "referral_fee_not_applied";
+  }
+
+  return json({
+    ...data,
+    moni: {
+      referral: {
+        configured: referralConfigured,
+        applied: referralApplied,
+        feeBps: REFERRAL_FEE_BPS,
+        netBps: 40,
+        fallbackReason,
+      },
+      latencyMs: Date.now() - started,
+      upstreamStatus: upstream.status,
+      version: VERSION,
+      orderError: typeof data.error === "string" ? data.error : null,
+    },
+  });
+}
+
+async function handleExecute(request, cfg) {
+  if (!allowIp(request, cfg, "execute", 20, 60000)) {
+    return fail(429, "rate_limited", "Too many execute requests. Try again in a minute.", { retryAfter: "60" });
+  }
+  const raw = await request.text();
+  if (raw.length > 12000) {
+    return fail(413, "payload_too_large", "Request body is too large for a Solana transaction.");
+  }
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return fail(400, "invalid_json", "Body must be JSON.");
+  }
+  if (!body || typeof body !== "object") {
+    return fail(400, "invalid_body", "Body must be a JSON object.");
+  }
+  const signedTransaction = body.signedTransaction;
+  const requestId = body.requestId;
+  if (typeof signedTransaction !== "string" || signedTransaction.length < 100 || signedTransaction.length > 4000) {
+    return fail(400, "invalid_signed_transaction", "signedTransaction must be a base64-encoded signed Solana transaction.");
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(signedTransaction)) {
+    return fail(400, "invalid_signed_transaction", "signedTransaction is not valid base64.");
+  }
+  let bytes;
+  try {
+    bytes = b64ToBytes(signedTransaction);
+  } catch {
+    return fail(400, "invalid_signed_transaction", "signedTransaction is not valid base64.");
+  }
+  if (bytes.length < 100 || bytes.length > 1500) {
+    return fail(400, "invalid_signed_transaction", "Signed transaction length is outside the Solana transaction range.");
+  }
+  if (typeof requestId !== "string" || requestId.length < 1 || requestId.length > 128) {
+    return fail(400, "invalid_request_id", "requestId from the /api/quote response is required.");
+  }
+  if (body.lastValidBlockHeight !== undefined && typeof body.lastValidBlockHeight !== "string") {
+    return fail(400, "invalid_last_valid_block_height", "lastValidBlockHeight must be a string when provided.");
+  }
+
+  const started = Date.now();
+  const upstream = await jupFetch(cfg, `${cfg.jupBase}/execute`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      signedTransaction,
+      requestId,
+      ...(body.lastValidBlockHeight ? { lastValidBlockHeight: body.lastValidBlockHeight } : {}),
+    }),
+  });
+
+  if (!upstream.ok) {
+    return fail(
+      upstream.status === 429 ? 429 : 502,
+      upstream.status === 429 ? "upstream_rate_limited" : "upstream_error",
+      (upstream.data && upstream.data.error) || `Jupiter returned HTTP ${upstream.status}`,
+      { upstreamStatus: upstream.status, retryAfter: upstream.retryAfter || undefined }
+    );
+  }
+  const data = upstream.data;
+  if (!data || typeof data !== "object") {
+    return fail(502, "upstream_invalid", "Jupiter returned a non-JSON execute response.");
+  }
+  return json({
+    ...data,
+    moni: {
+      latencyMs: Date.now() - started,
+      upstreamStatus: upstream.status,
+      version: VERSION,
+    },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* Pages                                                               */
+/* ------------------------------------------------------------------ */
+
+function renderPage(request, env) {
+  const cfg = cfgFrom(env);
+  const origin = originFrom(request, env);
+  const config = {
+    origin,
+    version: VERSION,
+    feeBps: REFERRAL_FEE_BPS,
+    netBps: 40,
+    referralConfigured: Boolean(cfg.referralAccount),
+    referralAccount: cfg.referralAccount || null,
+    program: PROGRAM_ID,
+    project: ULTRA_PROJECT,
+  };
+  const safe = JSON.stringify(config).replace(/</g, "\\u003c");
+  return PAGE_HTML.replace("__MONI_CONFIG__", safe).replaceAll("__ORIGIN__", origin);
+}
+
+function robots(origin) {
+  return `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`;
+}
+
+function sitemap(origin) {
+  const today = new Date().toISOString().slice(0, 10);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${origin}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n</urlset>\n`;
+}
+
+function manifest(origin) {
+  return {
+    name: "moni — Rug-Safe Solana Swap",
+    short_name: "moni swap",
+    description: "Instant Solana swaps with a live pre-sign safety shield.",
+    start_url: `${origin}/`,
+    display: "standalone",
+    background_color: "#07080a",
+    theme_color: "#07080a",
+    icons: [{ src: "/favicon.svg", sizes: "any", type: "image/svg+xml" }],
+  };
+}
+
+function notFound(request) {
+  const url = new URL(request.url);
+  if (url.pathname.startsWith("/api/")) {
+    return fail(404, "not_found", "No such API route.");
+  }
+  return new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found — moni swap</title><style>body{background:#07080a;color:#ece9e2;font:16px/1.6 ui-sans-serif,system-ui;display:grid;place-items:center;min-height:100vh;margin:0}a{color:#c9f26d}</style></head><body><div><p>404</p><h1>That route does not exist.</h1><p><a href="/">Back to the swap terminal</a></p></div></body></html>`,
+    { status: 404, headers: { "content-type": "text/html; charset=utf-8", ...SECURITY_HEADERS } }
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Router                                                              */
+/* ------------------------------------------------------------------ */
+
+export default {
+  async fetch(request, env = {}) {
+    const url = new URL(request.url);
+    const cfg = cfgFrom(env);
+    const method = request.method.toUpperCase();
+
+    if (method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          allow: "GET, HEAD, POST, OPTIONS",
+          ...SECURITY_HEADERS,
+        },
+      });
+    }
+
+    try {
+      if (url.pathname === "/api/health") {
+        if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
+        const body = {
+          ok: true,
+          service: "moni-swap",
+          version: VERSION,
+          now: new Date().toISOString(),
+          referral: {
+            configured: Boolean(cfg.referralAccount),
+            account: cfg.referralAccount || null,
+            feeBps: REFERRAL_FEE_BPS,
+            netBps: 40,
+            program: PROGRAM_ID,
+            project: ULTRA_PROJECT,
+            configError: cfg.referralConfigError,
+          },
+          upstream: {
+            jupiter: cfg.jupBase,
+            jupiterKeyConfigured: Boolean(cfg.jupKey),
+            rpc: cfg.rpc.replace(/^https?:\/\//, "").replace(/\/.*$/, ""),
+            dexscreener: cfg.dsBase.replace(/^https?:\/\//, "").replace(/\/.*$/, ""),
+          },
+          throttle: cfg.throttle,
+          pageBytes: PAGE_HTML.length,
+        };
+        return method === "HEAD" ? new Response(null, { status: 200, headers: { "cache-control": "no-store", ...SECURITY_HEADERS } }) : json(body);
+      }
+
+      if (url.pathname === "/api/safety") {
+        if (method !== "GET") return fail(405, "method_not_allowed", "Use GET.");
+        if (!allowIp(request, cfg, "safety", 60, 60000)) {
+          return fail(429, "rate_limited", "Too many safety checks. Try again in a minute.", { retryAfter: "60" });
+        }
+        const mint = (url.searchParams.get("mint") || "").trim();
+        if (!isPubkey(mint)) {
+          return fail(400, "invalid_mint", "mint must be a valid Solana mint address.");
+        }
+        const payload = await safetyFor(mint, cfg);
+        return json(payload, 200, { "x-moni-cache": payload.cache });
+      }
+
+      if (url.pathname === "/api/quote") {
+        if (method !== "GET") return fail(405, "method_not_allowed", "Use GET.");
+        return await handleQuote(url, request, cfg);
+      }
+
+      if (url.pathname === "/api/execute") {
+        if (method !== "POST") return fail(405, "method_not_allowed", "Use POST.");
+        return await handleExecute(request, cfg);
+      }
+
+      if (url.pathname === "/robots.txt") {
+        return new Response(robots(originFrom(request, env)), {
+          headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600", ...SECURITY_HEADERS },
+        });
+      }
+
+      if (url.pathname === "/sitemap.xml") {
+        return new Response(sitemap(originFrom(request, env)), {
+          headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=3600", ...SECURITY_HEADERS },
+        });
+      }
+
+      if (url.pathname === "/manifest.webmanifest") {
+        return new Response(JSON.stringify(manifest(originFrom(request, env))), {
+          headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600", ...SECURITY_HEADERS },
+        });
+      }
+
+      if (url.pathname === "/favicon.svg") {
+        return new Response(FAVICON_SVG, {
+          headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=86400", ...SECURITY_HEADERS },
+        });
+      }
+
+      const fonts = {
+        "/fonts/space-grotesk.woff2": FONT_SPACE_B64,
+        "/fonts/ibm-plex-mono-regular.woff2": FONT_MONO_REG_B64,
+        "/fonts/ibm-plex-mono-medium.woff2": FONT_MONO_MED_B64,
+      };
+      if (fonts[url.pathname]) {
+        let bytes = null;
+        try {
+          bytes = b64ToBytes(fonts[url.pathname]);
+        } catch {
+          bytes = null;
+        }
+        if (!bytes || bytes.length < 100) return fail(503, "font_unavailable", "Font was not embedded in this build.");
+        return new Response(method === "HEAD" ? null : bytes, {
+          headers: {
+            "content-type": "font/woff2",
+            "cache-control": "public, max-age=31536000, immutable",
+            ...SECURITY_HEADERS,
+          },
+        });
+      }
+
+      if (url.pathname === "/og.png") {
+        let bytes = null;
+        try {
+          bytes = b64ToBytes(OG_PNG_B64);
+        } catch {
+          bytes = null;
+        }
+        if (!bytes || bytes.length < 100) return fail(503, "og_unavailable", "OG image was not embedded in this build.");
+        return new Response(method === "HEAD" ? null : bytes, {
+          headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", ...SECURITY_HEADERS },
+        });
+      }
+
+      if (url.pathname === "/" || url.pathname === "/index.html") {
+        const html = renderPage(request, env);
+        return new Response(method === "HEAD" ? null : html, {
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "public, max-age=60, stale-while-revalidate=300",
+            ...SECURITY_HEADERS,
+          },
+        });
+      }
+
+      return notFound(request);
+    } catch (error) {
+      const message = error && error.message ? error.message : "Unexpected worker error";
+      return fail(500, "internal_error", message, { version: VERSION });
+    }
+  },
+};
+
+export const __test = {
+  reset() {
+    safetyCache.clear();
+    ipBuckets.clear();
+    orderGate.last = 0;
+  },
+  b58decode,
+  isPubkey,
+  assess,
+  cacheSize: () => safetyCache.size,
+};
