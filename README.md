@@ -2,7 +2,7 @@
 
 A production-grade Cloudflare Worker that combines a **live pre-sign token safety shield** with an **instant Jupiter Ultra referral swap surface**. One page, one worker, zero runtime dependencies.
 
-- **Live:** `https://swap.monis.dpdns.org` (after the Commander deploys it)
+- **Live:** `https://swap.monis.dpdns.org` (Telegram bot: `@freshbot37123_bot`)
 - **Surface:** pick or paste any Solana SPL mint → read the mint account and the deepest DexScreener market → get `SAFE / CAUTION / HIGH RISK` with exact flags → request a Jupiter Ultra order → sign in a browser wallet → execute → Solscan link.
 - **Revenue:** Jupiter referral fee, 50 bps (0.50%). Jupiter keeps 20%, moni keeps **40 bps net**. One-time setup is **0.0025591 SOL** (~$0.15 at SOL $58).
 
