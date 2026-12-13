@@ -1440,6 +1440,11 @@ export default {
           headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600", ...SECURITY_HEADERS },
         });
       }
+      if (url.pathname === "/e4c9a17b3f5248d0a6e18c4b9d20f73a.txt") {
+        return new Response("e4c9a17b3f5248d0a6e18c4b9d20f73a", {
+          headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400", ...SECURITY_HEADERS },
+        });
+      }
 
       if (url.pathname === "/sitemap.xml") {
         return new Response(sitemap(originFrom(request, env)), {
