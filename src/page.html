@@ -3,22 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Rug-Safe Solana Swap – Live Token Safety + Instant Jupiter Ultra Quotes | moni</title>
-<meta name="description" content="Swap any Solana SPL token with a live pre-sign safety shield: mint and freeze authority, liquidity, pair age and 24h order flow. Jupiter Ultra routing, a transparent 0.50% integrator fee, non-custodial.">
-<link rel="canonical" href="__ORIGIN__/">
+<title>__SEO_TITLE__</title>
+<meta name="description" content="__SEO_DESC__">
+<link rel="canonical" href="__SEO_CANONICAL__">
 <meta name="theme-color" content="#07080a">
 <meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="moni">
-<meta property="og:title" content="Rug-Safe Solana Swap – check the token before you sign">
-<meta property="og:description" content="Live mint authority, freeze authority, liquidity, pair age and order-flow checks. Instant Jupiter Ultra quotes. 0.50% transparent fee. Non-custodial.">
-<meta property="og:url" content="__ORIGIN__/">
+<meta property="og:title" content="__SEO_OG_TITLE__">
+<meta property="og:description" content="__SEO_OG_DESC__">
+<meta property="og:url" content="__SEO_CANONICAL__">
 <meta property="og:image" content="__ORIGIN__/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Rug-Safe Solana Swap – check the token before you sign">
-<meta name="twitter:description" content="Live token safety shield + instant Jupiter Ultra quotes. 0.50% transparent integrator fee. Non-custodial.">
+<meta name="twitter:title" content="__SEO_OG_TITLE__">
+<meta name="twitter:description" content="__SEO_OG_DESC__">
 <meta name="twitter:image" content="__ORIGIN__/og.png">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -67,6 +67,7 @@
   ]
 }
 </script>
+<!--__SEO_JSONLD__-->
 <style>
 @font-face{font-family:"Space Grotesk";src:url("/fonts/space-grotesk.woff2") format("woff2");font-weight:300 700;font-style:normal;font-display:swap}
 @font-face{font-family:"IBM Plex Mono";src:url("/fonts/ibm-plex-mono-regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
@@ -306,6 +307,13 @@ h1 .accent{color:var(--lime)}
 .foot a{color:var(--muted);text-decoration:none;border-bottom:1px solid var(--line-2)}
 .foot a:hover{color:var(--lime);border-color:rgba(201,242,109,.4)}
 .foot-links{display:flex;gap:16px;flex-wrap:wrap}
+.popular-checks{border-top:1px solid var(--line);margin-top:44px;padding:24px 0 6px}
+.popular-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.popular-head h2{margin:0;font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.popular-head p{margin:0;font-size:12px;color:var(--dim)}
+.popular-links{display:flex;flex-wrap:wrap;gap:7px}
+.popular-links a{font-family:var(--mono);font-size:11px;letter-spacing:.04em;color:var(--muted);text-decoration:none;border:1px solid var(--line-2);border-radius:999px;padding:5px 9px;background:rgba(236,233,226,.02)}
+.popular-links a:hover,.popular-links a:focus-visible{color:var(--lime);border-color:rgba(201,242,109,.4);background:var(--lime-soft)}
 
 .menu{
   position:absolute;z-index:60;top:calc(100% + 8px);right:0;width:min(344px,calc(100vw - 32px));
@@ -482,6 +490,14 @@ h1 .accent{color:var(--lime)}
     <p>Charged only when a swap settles through the Jupiter referral program. No listing fee, no spread markup, no hidden slippage, no token gating. If the referral account is not initialized, the quote runs fee-free and says so.</p>
   </section>
 
+  <section class="popular-checks" aria-labelledby="popular-title">
+    <div class="popular-head">
+      <h2 id="popular-title">Popular token checks</h2>
+      <p>Live safety terminal for every major Solana mint.</p>
+    </div>
+    <nav class="popular-links" aria-label="Popular token checks">__POPULAR_LINKS__</nav>
+  </section>
+
   <footer class="foot">
     <div>Non-custodial. Your keys never leave your wallet. Safety checks are heuristics, not an audit.</div>
     <div class="foot-links">
@@ -570,6 +586,23 @@ function short(value, head = 4, tail = 4) {
 }
 function tokenClass(token) { return token.cls || "tok-custom"; }
 function tokenGlyph(token) { return token.glyph || (token.symbol || "?").slice(0, 1); }
+
+function tokenFromMeta(meta) {
+  if (!meta || !meta.mint) return null;
+  const known = Object.values(TOKENS).find((token) => token.mint === meta.mint);
+  if (known) return known;
+  const symbol = meta.symbol || "MINT";
+  return {
+    id: meta.mint,
+    mint: meta.mint,
+    symbol,
+    name: meta.name || "Custom SPL token",
+    decimals: meta.decimals === undefined ? null : meta.decimals,
+    cls: "tok-custom",
+    glyph: symbol.slice(0, 1),
+    custom: true
+  };
+}
 
 function toAtomic(value, decimals) {
   if (typeof value !== "string" || !/^\d*\.?\d*$/.test(value) || value === "" || value === ".") return null;
@@ -1157,11 +1190,29 @@ document.addEventListener("keydown", (event) => {
 
 /* ---------------- boot ---------------- */
 
+function applyInitial() {
+  const initial = CFG.initial;
+  if (!initial) return;
+  const inToken = tokenFromMeta(initial.inMeta);
+  const outToken = tokenFromMeta(initial.outMeta);
+  if (inToken) state.pay = inToken;
+  if (outToken) state.receive = outToken;
+  if (state.pay.mint === state.receive.mint) {
+    state.pay = state.receive.mint === TOKENS.SOL.mint ? TOKENS.USDC : TOKENS.SOL;
+  }
+  if (initial.amount) {
+    state.amount = String(initial.amount);
+    els.payAmount.value = state.amount;
+  }
+}
+
+applyInitial();
 renderTokenButtons();
 renderPresets();
 renderQuoteEmpty();
 updateButton();
 refreshSafety();
+if (state.amount) scheduleQuote();
 if (CFG.referralConfigured === false) {
   els.routeNote.textContent = "Fee-free preview";
   const pill = document.querySelector(".fee-pill");

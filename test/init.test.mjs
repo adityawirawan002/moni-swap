@@ -111,5 +111,13 @@ test("live: inspectOnChain verifies the Jupiter Ultra project and prices the set
   assert.ok(report.missing.transactions >= 0 && report.missing.transactions <= 3);
   assert.equal(report.tokenAccounts[0].ata, "4jPh8GwFTRiP2muHgSLMsc5wHcUUyQKgZXqbgbb3Mrh5");
   assert.equal(report.tokenAccounts[1].ata, "9RYTNe9q7JeEjKYJDA2fRgfi5kJcZsEg1oLNSC374HtF");
-  assert.ok(report.totalSol > 0.002 && report.totalSol < 0.003, `unexpected total ${report.totalSol}`);
+  // The referral PDA and both fee ATAs are live now, so a fresh inspection
+  // prices only what is still missing. Keep the arithmetic check exact instead
+  // of assuming the pre-initialization 0.0025591 SOL total.
+  const expectedRent =
+    (report.missing.referral ? report.referral.rentSol : 0) +
+    report.missing.tokenAccounts * report.tokenAccounts[0].rentSol;
+  const expectedTotal = expectedRent + report.missing.transactions * 0.000005;
+  assert.ok(Math.abs(report.totalSol - expectedTotal) < 1e-12, `unexpected total ${report.totalSol} vs ${expectedTotal}`);
+  assert.ok(report.totalSol >= 0 && report.totalSol < 0.003, `unexpected total ${report.totalSol}`);
 });

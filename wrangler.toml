@@ -7,12 +7,14 @@ workers_dev = true
 enabled = true
 
 [vars]
-# Public referral account PDA. Fill this after scripts/init_referral.mjs --execute.
-REFERRAL_ACCOUNT = ""
+# Public referral account PDA (initialized on-chain 2026-12-13; 50 bps -> 40 bps net).
+REFERRAL_ACCOUNT = "6Cso17UYVR6cJ83B7uudT8wpsLbrC5ithq3xuJyDs3VV"
 # Optional: set when the worker is served from a custom origin.
 # PUBLIC_ORIGIN = "https://swap.monis.dpdns.org"
 # Optional: a private RPC with a higher getAccountInfo budget.
 # SOLANA_RPC_URL = "https://..."
+# Optional Telegram bot: store TG_BOT_TOKEN / TG_WEBHOOK_SECRET with
+# `npx wrangler secret put ...` (never in this file).
 
 # Custom domain (recommended). Uncomment and run `npx wrangler deploy`.
 # [[routes]]

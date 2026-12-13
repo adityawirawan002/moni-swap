@@ -33,6 +33,18 @@ const fontMonoMed = read("src/fonts/ibmplexmono-medium.woff2");
 assert(page.includes("__MONI_CONFIG__"), "src/page.html must contain the __MONI_CONFIG__ placeholder");
 assert(page.split("__MONI_CONFIG__").length === 2, "src/page.html must contain exactly one __MONI_CONFIG__ placeholder");
 assert(page.includes("__ORIGIN__"), "src/page.html must contain __ORIGIN__ placeholders");
+for (const placeholder of [
+  "__SEO_TITLE__",
+  "__SEO_DESC__",
+  "__SEO_CANONICAL__",
+  "__SEO_OG_TITLE__",
+  "__SEO_OG_DESC__",
+  "__SEO_JSONLD__",
+  "__POPULAR_LINKS__",
+]) {
+  assert(page.includes(placeholder), `src/page.html must contain ${placeholder}`);
+  assert(worker.includes(placeholder), `src/worker.mjs must replace ${placeholder}`);
+}
 assert(worker.includes('"__PAGE_HTML__"'), "src/worker.mjs must contain the __PAGE_HTML__ placeholder");
 assert(worker.includes('"__OG_PNG_B64__"'), "src/worker.mjs must contain the __OG_PNG_B64__ placeholder");
 assert(og.length > 1000, "assets/og.png is missing or empty");

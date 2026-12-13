@@ -43,10 +43,13 @@ moni-swap/
 ├── scripts/
 │   ├── build.mjs                  # inlines page/fonts/OG into dist/worker.mjs + validates
 │   ├── init_referral.mjs          # DRY-RUN default; --print-tx; --execute (Commander only)
+│   ├── set_tg_webhook.mjs         # Telegram webhook binder (dry-run default)
 │   └── dev.mjs                    # local QA server
 ├── test/
-│   ├── swap.test.mjs              # 30 worker/API/build tests + live smoke
-│   └── init.test.mjs              # 6 PDA/discriminator/rent tests + live on-chain check
+│   ├── swap.test.mjs              # worker/API/build tests + live smoke
+│   ├── seo.test.mjs               # /token/<mint> SEO, deep links, sitemap
+│   ├── telegram.test.mjs          # /tg/webhook, inline mode, webhook binder
+│   └── init.test.mjs              # PDA/discriminator/rent tests + live on-chain check
 ├── assets/og.png                  # 1200×630 OpenGraph card
 ├── dist/worker.mjs                # built single-file worker
 ├── dist/build.json                # bytes, SHA-256, export checks
@@ -124,7 +127,13 @@ Validates base64, transaction length (100–1500 bytes) and `requestId` (1–128
 
 ### Static
 
-`GET /`, `/robots.txt`, `/sitemap.xml`, `/manifest.webmanifest`, `/favicon.svg`, `/og.png`, `/fonts/*.woff2`.
+`GET /`, `/token/<mint>`, `/robots.txt`, `/sitemap.xml`, `/manifest.webmanifest`, `/favicon.svg`, `/og.png`, `/fonts/*.woff2`.
+
+`GET /token/<mint>` serves the full terminal with mint-specific `<title>`, description, canonical, OpenGraph, JSON-LD (`WebApplication` + `FinancialProduct`), and pre-selects the output token so the live Safety Shield runs on load. `/?in=<mint>&out=<mint>&amount=<n>` deep-links the same state. `/sitemap.xml` lists the 25 curated mainnet mints plus the root.
+
+### `POST /tg/webhook`
+
+Cloudflare-native Telegram bot. Requires `TG_BOT_TOKEN`; set `TG_WEBHOOK_SECRET` to enforce `X-Telegram-Bot-Api-Secret-Token` (401 on mismatch). Supports `/start`, `/help`, `/check <mint>`, bare mint detection in DMs/groups, and inline mode (`@bot <mint>`) with a `Swap Safely on moni-swap (0.5% transparent fee)` button to `https://swap.monis.dpdns.org/token/<mint>`.
 
 ---
 
@@ -163,11 +172,11 @@ The `NODE_OPTIONS` flags matter on this host: Node's default Happy Eyeballs path
 ### Tests
 
 ```bash
-npm test          # build + 36 tests (includes live read-only checks)
+npm test          # build + 56 tests (includes live read-only checks)
 MONI_SKIP_LIVE=1 npm test   # offline-only
 ```
 
-Coverage includes: landing HTML/SEO/CSP, health, safety SAFE/CAUTION/HIGH RISK/bluechip/Token-2022/RPC outage/cache, quote injection and fallback, all quote validation branches, upstream 429/5xx, execute validation and forwarding, static routes, bundle invariants, PDA derivation, discriminators, rent, and live Jupiter/on-chain smoke tests.
+Coverage includes: landing HTML/SEO/CSP, token landing pages and deep links, sitemap, health, safety SAFE/CAUTION/HIGH RISK/bluechip/Token-2022/RPC outage/cache, quote injection and fallback, all quote validation branches, upstream 429/5xx, execute validation and forwarding, Telegram secret rejection/help/cards/bare mints/inline mode, static routes, bundle invariants, PDA derivation, discriminators, rent, and live Jupiter/on-chain smoke tests.
 
 ---
 
@@ -215,6 +224,20 @@ Optional free Jupiter key (raises the order budget from 0.5 RPS to 1 RPS):
 
 ```bash
 npx wrangler secret put JUP_API_KEY
+```
+
+Telegram rug-check bot (optional, same Worker, zero extra server):
+
+```bash
+# 1) Store the BotFather token as an encrypted Worker secret (never in git).
+npx wrangler secret put TG_BOT_TOKEN
+# 2) Recommended: bind a webhook secret so only Telegram can POST updates.
+npx wrangler secret put TG_WEBHOOK_SECRET
+# 3) Re-deploy so the new code/secrets are live.
+npx wrangler deploy
+# 4) Dry-run, then bind the webhook in one command.
+TG_BOT_TOKEN="<token>" TG_WEBHOOK_SECRET="<secret>" node scripts/set_tg_webhook.mjs
+TG_BOT_TOKEN="<token>" TG_WEBHOOK_SECRET="<secret>" node scripts/set_tg_webhook.mjs --apply
 ```
 
 Set the referral account after the one-time setup (public value, safe as a var):

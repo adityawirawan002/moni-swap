@@ -8,6 +8,8 @@
  *   GET  /api/safety?mint=      live mint + market safety shield
  *   GET  /api/quote?...         Jupiter Ultra order proxy (referral injected)
  *   POST /api/execute           Jupiter Ultra execute proxy
+ *   GET  /token/<mint>          token-specific SEO landing + pre-filled swap
+ *   POST /tg/webhook            Cloudflare-native Telegram rug-check bot
  *   GET  /robots.txt /sitemap.xml /favicon.svg /og.png /manifest.webmanifest
  */
 
@@ -26,6 +28,44 @@ const FALLBACK_RPCS = [
 ];
 const WSOL = "So11111111111111111111111111111111111111112";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const SWAP_ORIGIN = "https://swap.monis.dpdns.org";
+const TG_API = "https://api.telegram.org";
+
+/*
+ * Curated mainnet mints for the /token/<mint> landing pages and sitemap.
+ * Every entry was verified against api.jup.ag/tokens/v2/search (exact id,
+ * symbol and decimals) on 2026-12-13. Keep this list and the page's token
+ * menu in sync; the Worker is the single source of truth for SEO metadata.
+ */
+const CURATED_TOKENS = [
+  { symbol: "SOL", name: "Solana", mint: WSOL, decimals: 9 },
+  { symbol: "USDC", name: "USD Coin", mint: USDC, decimals: 6 },
+  { symbol: "USDT", name: "Tether", mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", decimals: 6 },
+  { symbol: "JUP", name: "Jupiter", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", decimals: 6 },
+  { symbol: "BONK", name: "Bonk", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", decimals: 5 },
+  { symbol: "WIF", name: "dogwifhat", mint: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", decimals: 6 },
+  { symbol: "RAY", name: "Raydium", mint: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", decimals: 6 },
+  { symbol: "JTO", name: "Jito", mint: "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL", decimals: 9 },
+  { symbol: "PYTH", name: "Pyth Network", mint: "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3", decimals: 6 },
+  { symbol: "JLP", name: "Jupiter Perps LP", mint: "27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4", decimals: 6 },
+  { symbol: "ORCA", name: "Orca", mint: "orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE", decimals: 6 },
+  { symbol: "POPCAT", name: "Popcat", mint: "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr", decimals: 9 },
+  { symbol: "FARTCOIN", name: "Fartcoin", mint: "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump", decimals: 6 },
+  { symbol: "PENGU", name: "Pudgy Penguins", mint: "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv", decimals: 6 },
+  { symbol: "TRUMP", name: "Official Trump", mint: "6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN", decimals: 6 },
+  { symbol: "MEW", name: "cat in a dogs world", mint: "MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5", decimals: 5 },
+  { symbol: "BOME", name: "Book of Meme", mint: "ukHH6c7mMyiWCf1b9pnWe25TSpkDDt3H5pQZgZ74J82", decimals: 6 },
+  { symbol: "RENDER", name: "Render", mint: "rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof", decimals: 8 },
+  { symbol: "HNT", name: "Helium", mint: "hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux", decimals: 8 },
+  { symbol: "KMNO", name: "Kamino", mint: "KMNo3nJsBXfcpJTVhZcXLW7RmTwTt4GVFE7suUBo9sS", decimals: 6 },
+  { symbol: "DRIFT", name: "Drift", mint: "DriFtupJYLTosbwoN8koMbEYSx54aFAVLddWsbksjwg7", decimals: 6 },
+  { symbol: "TNSR", name: "Tensor", mint: "TNSRxcUxoT9xBG3de7PiJyTDYu7kskLqcpddxnEJAS6", decimals: 9 },
+  { symbol: "W", name: "Wormhole", mint: "85VBFQZC9TZkfaptBWjvUw7YbZjy52A6mjtPGjstQAmQ", decimals: 6 },
+  { symbol: "MSOL", name: "Marinade staked SOL", mint: "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So", decimals: 9 },
+  { symbol: "JITOSOL", name: "Jito Staked SOL", mint: "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", decimals: 9 },
+];
+
+const CURATED_BY_MINT = new Map(CURATED_TOKENS.map((token) => [token.mint, token]));
 
 /* Build injects these two string literals. */
 const PAGE_HTML = "__PAGE_HTML__";
@@ -779,12 +819,327 @@ async function handleExecute(request, cfg) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Telegram rug-check bot (runs inside this Worker)                    */
+/* ------------------------------------------------------------------ */
+
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function escHtml(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+}
+
+function shortMint(mint, head = 4, tail = 4) {
+  if (!mint) return "";
+  return mint.length <= head + tail + 1 ? mint : `${mint.slice(0, head)}…${mint.slice(-tail)}`;
+}
+
+function tgOrigin(env) {
+  const configured = env && (env.TG_SWAP_ORIGIN || env.SWAP_ORIGIN);
+  const value = configured ? String(configured).trim() : "";
+  return value ? value.replace(/\/+$/, "") : SWAP_ORIGIN;
+}
+
+function tgExtractMint(text) {
+  const words = String(text || "").split(/\s+/);
+  for (const word of words) {
+    const cleaned = word.replace(/^[^1-9A-HJ-NP-Za-km-z]+|[^1-9A-HJ-NP-Za-km-z]+$/g, "");
+    if (isPubkey(cleaned)) return cleaned;
+  }
+  return null;
+}
+
+function tgSymbol(payload) {
+  if (payload && payload.mint && payload.mint.symbol) return payload.mint.symbol;
+  const curated = payload && payload.mint ? CURATED_BY_MINT.get(payload.mint.address) : null;
+  return curated ? curated.symbol : shortMint(payload && payload.mint ? payload.mint.address : "", 4, 4);
+}
+
+function tgFlagValue(payload, codes) {
+  const flags = (payload && payload.flags) || [];
+  for (const code of codes) {
+    const found = flags.find((flag) => flag.code === code);
+    if (found && found.value) return found.value;
+  }
+  return "—";
+}
+
+function tgVerdictBadge(verdict) {
+  if (verdict === "SAFE") return "✅ SAFE";
+  if (verdict === "CAUTION") return "⚠️ CAUTION";
+  return "🚨 HIGH RISK";
+}
+
+function tgKeyboard(origin, mint) {
+  return {
+    inline_keyboard: [
+      [{ text: "Swap Safely on moni-swap (0.5% transparent fee)", url: `${origin}/token/${mint}` }],
+    ],
+  };
+}
+
+function tgCard(payload, origin) {
+  const mint = payload.mint.address;
+  const symbol = tgSymbol(payload);
+  const lines = [
+    `<b>🛡 ${escHtml(symbol)} — ${tgVerdictBadge(payload.verdict)}</b> · <b>${payload.score}/100</b>`,
+    `<code>${escHtml(mint)}</code>`,
+    `Mint authority: <b>${escHtml(tgFlagValue(payload, ["mint_authority"]))}</b>`,
+    `Freeze authority: <b>${escHtml(tgFlagValue(payload, ["freeze_authority"]))}</b>`,
+    `Liquidity: <b>${escHtml(tgFlagValue(payload, ["liquidity", "thin_liquidity", "low_liquidity", "no_market"]))}</b>`,
+    `Pair age: <b>${escHtml(tgFlagValue(payload, ["pair_age", "new_pair", "young_pair"]))}</b>`,
+    `24h buys / sells: <b>${escHtml(tgFlagValue(payload, ["trade_balance", "sell_pressure", "sell_skew"]))}</b>`,
+    `<a href="${origin}/token/${mint}">Open the live safety terminal →</a>`,
+  ];
+  return lines.join("\n");
+}
+
+const TG_HELP = [
+  "<b>moni — Rug-Safe Solana Swap</b>",
+  "Paste any Solana token mint to get an instant rug-safety check + Jupiter swap link.",
+  "",
+  "<b>/check &lt;mint&gt;</b> — full safety card",
+  "<b>Inline:</b> type <code>@yourbot &lt;mint&gt;</code> in any group",
+  "",
+  "Checks mint/freeze authority, liquidity, pair age and 24h buy/sell flow. 0.50% transparent fee (0.40% moni + 0.10% Jupiter). Non-custodial.",
+].join("\n");
+
+async function tgCall(env, method, payload) {
+  const token = String((env && env.TG_BOT_TOKEN) || "").trim();
+  if (!token) throw new Error("Telegram bot token is not configured");
+  const result = await fetchJson(
+    `${TG_API}/bot${token}/${method}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    12000
+  );
+  if (!result.ok || !result.data || result.data.ok !== true) {
+    const description = result.data && result.data.description ? String(result.data.description).slice(0, 200) : `HTTP ${result.status}`;
+    throw new Error(`Telegram ${method} failed: ${description}`);
+  }
+  return result.data.result;
+}
+
+async function tgSendMessage(env, chatId, text, extra = {}) {
+  return tgCall(env, "sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+    ...extra,
+  });
+}
+
+async function tgSendCard(env, chatId, mint) {
+  const payload = await safetyFor(mint, cfgFrom(env));
+  const origin = tgOrigin(env);
+  return tgSendMessage(env, chatId, tgCard(payload, origin), { reply_markup: tgKeyboard(origin, mint) });
+}
+
+async function handleTgMessage(env, message) {
+  const chat = message && message.chat;
+  const chatId = chat && chat.id;
+  if (chatId === undefined || chatId === null) return;
+  const text = String(message.text || "").trim();
+  const command = text.match(/^\/([a-zA-Z_]+)(?:@\w+)?(?:\s+([\s\S]*))?$/);
+
+  if (command) {
+    const name = command[1].toLowerCase();
+    if (name === "start" || name === "help") {
+      await tgSendMessage(env, chatId, TG_HELP);
+      return;
+    }
+    if (name === "check") {
+      const mint = tgExtractMint(command[2] || "");
+      if (!mint) {
+        await tgSendMessage(env, chatId, "Usage: <code>/check &lt;Solana mint&gt;</code>");
+        return;
+      }
+      await tgSendCard(env, chatId, mint);
+      return;
+    }
+    await tgSendMessage(env, chatId, TG_HELP);
+    return;
+  }
+
+  const mint = tgExtractMint(text);
+  if (mint) {
+    await tgSendCard(env, chatId, mint);
+    return;
+  }
+  // Unknown chatter in a group is ignored; a private DM gets the short guide.
+  if (chat.type === "private") await tgSendMessage(env, chatId, TG_HELP);
+}
+
+async function handleTgInlineQuery(env, query) {
+  const origin = tgOrigin(env);
+  const mint = tgExtractMint(query && query.query);
+  if (!mint) {
+    await tgCall(env, "answerInlineQuery", {
+      inline_query_id: query.id,
+      results: [],
+      cache_time: 5,
+      switch_pm_text: "Paste a Solana mint to check",
+      switch_pm_parameter: "help",
+    });
+    return;
+  }
+  const payload = await safetyFor(mint, cfgFrom(env));
+  const symbol = tgSymbol(payload);
+  const description = `Liquidity ${tgFlagValue(payload, ["liquidity", "thin_liquidity", "low_liquidity", "no_market"])} · Age ${tgFlagValue(payload, ["pair_age", "new_pair", "young_pair"])} · 24h ${tgFlagValue(payload, ["trade_balance", "sell_pressure", "sell_skew"])}`;
+  await tgCall(env, "answerInlineQuery", {
+    inline_query_id: query.id,
+    results: [
+      {
+        type: "article",
+        id: `moni-${mint}`.slice(0, 64),
+        title: `${symbol} — ${payload.verdict} · ${payload.score}/100`,
+        description: description.slice(0, 120),
+        input_message_content: {
+          message_text: tgCard(payload, origin),
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+        },
+        reply_markup: tgKeyboard(origin, mint),
+      },
+    ],
+    cache_time: 30,
+    is_personal: false,
+  });
+}
+
+async function handleTgWebhook(request, env) {
+  if (!env || !String(env.TG_BOT_TOKEN || "").trim()) {
+    return fail(503, "tg_not_configured", "Telegram bot is not configured. Set TG_BOT_TOKEN on the Worker.");
+  }
+  const secret = env.TG_WEBHOOK_SECRET ? String(env.TG_WEBHOOK_SECRET) : "";
+  if (secret) {
+    const supplied = request.headers.get("x-telegram-bot-api-secret-token") || "";
+    if (!safeEqual(supplied, secret)) {
+      return fail(401, "tg_unauthorized", "Invalid X-Telegram-Bot-Api-Secret-Token.");
+    }
+  }
+  let update;
+  try {
+    update = await request.json();
+  } catch {
+    return fail(400, "invalid_update", "Body must be a Telegram update JSON object.");
+  }
+  if (!update || typeof update !== "object") {
+    return fail(400, "invalid_update", "Body must be a Telegram update JSON object.");
+  }
+  try {
+    if (update.inline_query) {
+      await handleTgInlineQuery(env, update.inline_query);
+    } else if (update.message) {
+      await handleTgMessage(env, update.message);
+    }
+  } catch {
+    // Acknowledge with 200 so Telegram does not retry a deterministic failure
+    // in a tight loop. The failure is visible in Worker logs.
+    return json({ ok: false, error: "tg_handler_error" }, 200);
+  }
+  return json({ ok: true });
+}
+
+/* ------------------------------------------------------------------ */
 /* Pages                                                               */
 /* ------------------------------------------------------------------ */
 
-function renderPage(request, env) {
+function tokenMeta(mint) {
+  const curated = CURATED_BY_MINT.get(mint);
+  if (curated) return { ...curated };
+  return { mint, symbol: "MINT", name: "Custom SPL token", decimals: null };
+}
+
+function seoFor(mint, origin) {
+  if (!mint) {
+    return {
+      title: "Rug-Safe Solana Swap – Live Token Safety + Instant Jupiter Ultra Quotes | moni",
+      description:
+        "Swap any Solana SPL token with a live pre-sign safety shield: mint and freeze authority, liquidity, pair age and 24h order flow. Jupiter Ultra routing, a transparent 0.50% integrator fee, non-custodial.",
+      canonical: `${origin}/`,
+      ogTitle: "Rug-Safe Solana Swap – check the token before you sign",
+      ogDescription:
+        "Live mint authority, freeze authority, liquidity, pair age and order-flow checks. Instant Jupiter Ultra quotes. 0.50% transparent fee. Non-custodial.",
+      extraJsonLd: "",
+    };
+  }
+  const meta = tokenMeta(mint);
+  const symbol = meta.symbol;
+  const canonical = `${origin}/token/${mint}`;
+  const title = `${symbol} Rug Check & Instant Swap — Live Safety Shield | moni`;
+  const description = `Check ${symbol} (${mint}) before you swap: live mint and freeze authority, liquidity, pair age and 24h buy/sell flow, then route through Jupiter Ultra. 0.50% transparent fee. Non-custodial.`;
+  const ogTitle = `${symbol} rug check — SAFE, CAUTION or HIGH RISK before you swap`;
+  const ogDescription = `Live safety terminal for ${symbol}: authority, liquidity, pair age and order flow. One-click Jupiter Ultra swap with a transparent 0.50% fee.`;
+  const graph = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        name: `moni — ${symbol} Rug Check & Swap`,
+        url: canonical,
+        applicationCategory: "FinanceApplication",
+        operatingSystem: "Web",
+        description,
+        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+        featureList: [
+          `Live ${symbol} mint and freeze authority checks`,
+          "DexScreener liquidity, pair age and 24h order-flow checks",
+          "Jupiter Ultra swap routing with a transparent 0.50% fee",
+        ],
+      },
+      {
+        "@type": "FinancialProduct",
+        name: `${symbol} (${meta.name})`,
+        identifier: mint,
+        url: canonical,
+        description: `Pre-swap safety report and instant swap terminal for the Solana token ${symbol}.`,
+        provider: { "@type": "Organization", name: "moni", url: origin },
+        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      },
+    ],
+  };
+  return {
+    title,
+    description,
+    canonical,
+    ogTitle,
+    ogDescription,
+    extraJsonLd: `<script type="application/ld+json">${JSON.stringify(graph).replace(/</g, "\\u003c")}</script>`,
+  };
+}
+
+function popularLinks() {
+  return CURATED_TOKENS.map(
+    (token) => `<a href="/token/${token.mint}" title="Check ${escHtml(token.name)} (${escHtml(token.symbol)}) before you swap">${escHtml(token.symbol)}</a>`
+  ).join("");
+}
+
+function renderPage(request, env, options = {}) {
   const cfg = cfgFrom(env);
   const origin = originFrom(request, env);
+  const url = new URL(request.url);
+  const outRaw = options.out || url.searchParams.get("out") || "";
+  const inRaw = url.searchParams.get("in") || "";
+  const amountRaw = (url.searchParams.get("amount") || "").trim();
+  const out = isPubkey(outRaw) ? outRaw : "";
+  const input = isPubkey(inRaw) ? inRaw : "";
+  const amount = /^\d{1,12}(\.\d{1,12})?$/.test(amountRaw) && Number(amountRaw) > 0 ? amountRaw : "";
+  const initial = {
+    out: out || null,
+    in: input || null,
+    amount: amount || null,
+    outMeta: out ? tokenMeta(out) : null,
+    inMeta: input ? tokenMeta(input) : null,
+  };
   const config = {
     origin,
     version: VERSION,
@@ -794,9 +1149,24 @@ function renderPage(request, env) {
     referralAccount: cfg.referralAccount || null,
     program: PROGRAM_ID,
     project: ULTRA_PROJECT,
+    initial,
   };
   const safe = JSON.stringify(config).replace(/</g, "\\u003c");
-  return PAGE_HTML.replace("__MONI_CONFIG__", safe).replaceAll("__ORIGIN__", origin);
+  const seo = seoFor(out, origin);
+  const replacements = [
+    ["__MONI_CONFIG__", safe],
+    ["__ORIGIN__", origin],
+    ["__SEO_TITLE__", escHtml(seo.title)],
+    ["__SEO_DESC__", escHtml(seo.description)],
+    ["__SEO_CANONICAL__", escHtml(seo.canonical)],
+    ["__SEO_OG_TITLE__", escHtml(seo.ogTitle)],
+    ["__SEO_OG_DESC__", escHtml(seo.ogDescription)],
+    ["__SEO_JSONLD__", seo.extraJsonLd],
+    ["__POPULAR_LINKS__", popularLinks()],
+  ];
+  let html = PAGE_HTML;
+  for (const [placeholder, value] of replacements) html = html.replaceAll(placeholder, () => value);
+  return html;
 }
 
 function robots(origin) {
@@ -805,7 +1175,14 @@ function robots(origin) {
 
 function sitemap(origin) {
   const today = new Date().toISOString().slice(0, 10);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${origin}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>\n</urlset>\n`;
+  const urls = [
+    `<url><loc>${origin}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>`,
+    ...CURATED_TOKENS.map(
+      (token) =>
+        `<url><loc>${origin}/token/${token.mint}</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>`
+    ),
+  ];
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  ${urls.join("\n  ")}\n</urlset>\n`;
 }
 
 function manifest(origin) {
@@ -829,6 +1206,14 @@ function notFound(request) {
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found — moni swap</title><style>body{background:#07080a;color:#ece9e2;font:16px/1.6 ui-sans-serif,system-ui;display:grid;place-items:center;min-height:100vh;margin:0}a{color:#c9f26d}</style></head><body><div><p>404</p><h1>That route does not exist.</h1><p><a href="/">Back to the swap terminal</a></p></div></body></html>`,
     { status: 404, headers: { "content-type": "text/html; charset=utf-8", ...SECURITY_HEADERS } }
+  );
+}
+
+function tokenNotFound(raw) {
+  const shown = escHtml(String(raw || "").slice(0, 64));
+  return new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Invalid Solana mint — moni swap</title><meta name="robots" content="noindex"><style>body{background:#07080a;color:#ece9e2;font:16px/1.6 ui-sans-serif,system-ui;display:grid;place-items:center;min-height:100vh;margin:0}a{color:#c9f26d}code{color:#f3b45f}</style></head><body><div><p>404</p><h1>That is not a Solana mint.</h1><p><code>${shown}</code> is not a valid base58 Solana mint address.</p><p><a href="/">Back to the swap terminal</a></p></div></body></html>`,
+    { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...SECURITY_HEADERS } }
   );
 }
 
@@ -877,6 +1262,11 @@ export default {
           },
           throttle: cfg.throttle,
           pageBytes: PAGE_HTML.length,
+          tokenPages: CURATED_TOKENS.length,
+          telegram: {
+            configured: Boolean(env && env.TG_BOT_TOKEN),
+            secretRequired: Boolean(env && env.TG_WEBHOOK_SECRET),
+          },
         };
         return method === "HEAD" ? new Response(null, { status: 200, headers: { "cache-control": "no-store", ...SECURITY_HEADERS } }) : json(body);
       }
@@ -902,6 +1292,31 @@ export default {
       if (url.pathname === "/api/execute") {
         if (method !== "POST") return fail(405, "method_not_allowed", "Use POST.");
         return await handleExecute(request, cfg);
+      }
+
+      if (url.pathname === "/tg/webhook") {
+        if (method !== "POST") return fail(405, "method_not_allowed", "Use POST.");
+        return await handleTgWebhook(request, env);
+      }
+
+      const tokenMatch = url.pathname.match(/^\/token\/([^/]+)\/?$/);
+      if (tokenMatch) {
+        if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
+        let mint = "";
+        try {
+          mint = decodeURIComponent(tokenMatch[1]);
+        } catch {
+          mint = "";
+        }
+        if (!isPubkey(mint)) return tokenNotFound(tokenMatch[1]);
+        const html = renderPage(request, env, { out: mint });
+        return new Response(method === "HEAD" ? null : html, {
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "cache-control": "public, max-age=60, stale-while-revalidate=300",
+            ...SECURITY_HEADERS,
+          },
+        });
       }
 
       if (url.pathname === "/robots.txt") {
@@ -991,5 +1406,9 @@ export const __test = {
   b58decode,
   isPubkey,
   assess,
+  curated: CURATED_TOKENS,
+  tgCard,
+  tgExtractMint,
+  tgKeyboard,
   cacheSize: () => safetyCache.size,
 };
