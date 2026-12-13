@@ -363,12 +363,69 @@ async function readMint(mint, cfg) {
 }
 
 async function readMarket(mint, cfg) {
-  const result = await fetchJson(`${cfg.dsBase}/${mint}`, { headers: { accept: "application/json" } }, 9000);
-  if (!result.ok) {
-    throw new Error(`DexScreener returned HTTP ${result.status}`);
+  let result = null;
+  let dsErr = null;
+  try {
+    result = await fetchJson(
+      `${cfg.dsBase}/${mint}`,
+      { headers: { accept: "application/json", "user-agent": "MoniSwap/1.0 (+https://swap.monis.dpdns.org)" } },
+      5000
+    );
+  } catch (err) {
+    dsErr = err;
   }
-  const pairs = (result.data && result.data.pairs) || [];
+  const pairs = (result && result.ok && result.data && result.data.pairs) || [];
   const solana = pairs.filter((pair) => pair && pair.chainId === "solana" && pair.baseToken);
+  if (!solana.length && cfg.dsBase === DEXSCREENER) {
+    try {
+      const gt = await fetchJson(
+        `https://api.geckoterminal.com/api/v2/networks/solana/tokens/${mint}/pools?page=1`,
+        { headers: { accept: "application/json", "user-agent": "MoniSwap/1.0 (+https://swap.monis.dpdns.org)" } },
+        5000
+      );
+      const pools = (gt.ok && gt.data && Array.isArray(gt.data.data) ? gt.data.data : []).filter((p) => p && p.attributes);
+      if (pools.length) {
+        pools.sort((a, b) => (num(b.attributes.reserve_in_usd) || 0) - (num(a.attributes.reserve_in_usd) || 0));
+        const top = pools[0];
+        const a = top.attributes;
+        const totalLiquidityUsd = pools.reduce((s, p) => s + (num(p.attributes.reserve_in_usd) || 0), 0);
+        const created = a.pool_created_at ? Date.parse(a.pool_created_at) : null;
+        const t24 = a.transactions && a.transactions.h24 ? a.transactions.h24 : {};
+        const dexId = top.relationships && top.relationships.dex && top.relationships.dex.data ? top.relationships.dex.data.id : null;
+        return {
+          ms: gt.ms,
+          market: {
+            dex: dexId,
+            pairAddress: a.address || null,
+            url: a.address ? `https://www.geckoterminal.com/solana/pools/${a.address}` : null,
+            symbol: null,
+            name: a.name || null,
+            priceUsd: num(a.base_token_price_usd),
+            liquidityUsd: num(a.reserve_in_usd),
+            totalLiquidityUsd,
+            fdv: num(a.fdv_usd) ?? num(a.market_cap_usd),
+            marketCap: num(a.market_cap_usd),
+            volume24h: num(a.volume_usd && a.volume_usd.h24),
+            priceChange24h: num(a.price_change_percentage && a.price_change_percentage.h24),
+            buys24h: num(t24.buys),
+            sells24h: num(t24.sells),
+            pairCreatedAt: Number.isFinite(created) ? created : null,
+            ageHours: Number.isFinite(created) ? Math.max(0, (Date.now() - created) / 3600000) : null,
+            socials: 0,
+            websites: 0,
+            imageUrl: null,
+            pairCount: pools.length,
+          },
+        };
+      }
+    } catch {
+      /* fall through to original DexScreener error/null */
+    }
+  }
+  if (dsErr) throw dsErr;
+  if (!result || !result.ok) {
+    throw new Error(`DexScreener returned HTTP ${result ? result.status : "error"}`);
+  }
   if (!solana.length) return { market: null, ms: result.ms };
   solana.sort((a, b) => (num(b.liquidity && b.liquidity.usd) || 0) - (num(a.liquidity && a.liquidity.usd) || 0));
   const pair = solana[0];
