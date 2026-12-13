@@ -29,6 +29,7 @@ const FALLBACK_RPCS = [
 const WSOL = "So11111111111111111111111111111111111111112";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const SWAP_ORIGIN = "https://swap.monis.dpdns.org";
+const TOOLS_TMA_URL = "https://tools.monis.dpdns.org/tma";
 const TG_API = "https://api.telegram.org";
 
 /*
@@ -901,6 +902,12 @@ function tgOrigin(env) {
   return value ? value.replace(/\/+$/, "") : SWAP_ORIGIN;
 }
 
+function tgToolsTmaUrl(env) {
+  const configured = env && env.TG_TOOLS_TMA_URL;
+  const value = configured ? String(configured).trim() : "";
+  return value ? value.replace(/\/+$/, "") : TOOLS_TMA_URL;
+}
+
 function tgExtractMint(text) {
   const words = String(text || "").split(/\s+/);
   for (const word of words) {
@@ -939,6 +946,23 @@ function tgKeyboard(origin, mint) {
   };
 }
 
+function tgToolsButton(env, chatType = "private") {
+  const url = tgToolsTmaUrl(env);
+  const text = "Open Global Tools & 197-Coin Swap";
+  if (chatType === "group" || chatType === "supergroup") {
+    return { text, url };
+  }
+  return { text, web_app: { url } };
+}
+
+function tgToolsKeyboard(env, chatType = "private", { includeSolanaSwap = false } = {}) {
+  const rows = [[tgToolsButton(env, chatType)]];
+  if (includeSolanaSwap) {
+    rows.push([{ text: "Open Solana Safety Swap Terminal", url: tgOrigin(env) }]);
+  }
+  return { inline_keyboard: rows };
+}
+
 function tgCard(payload, origin) {
   const mint = payload.mint.address;
   const symbol = tgSymbol(payload);
@@ -956,13 +980,31 @@ function tgCard(payload, origin) {
 }
 
 const TG_HELP = [
-  "<b>moni — Rug-Safe Solana Swap</b>",
-  "Paste any Solana token mint to get an instant rug-safety check + Jupiter swap link.",
+  "<b>moni — Rug-Safe Solana Swap &amp; Global Tools</b>",
+  "Paste any Solana token mint to get an instant rug-safety check + Jupiter swap link, or launch our Global Mini App for 197-coin BTC/ETH/USDT/TON swaps, AI &amp; Polymarket tools.",
   "",
-  "<b>/check &lt;mint&gt;</b> — full safety card",
-  "<b>Inline:</b> type <code>@yourbot &lt;mint&gt;</code> in any group",
+  "<b>/check &lt;mint&gt;</b> — full Solana safety card",
+  "<b>/tools</b> — open Global Tools &amp; 197-Coin Swap Mini App",
+  "<b>/swap [mint]</b> — 197-coin cross-chain swap or Solana mint swap",
+  "<b>Inline:</b> type <code>@freshbot37123_bot &lt;mint&gt;</code> in any group",
   "",
   "Checks mint/freeze authority, liquidity, pair age and 24h buy/sell flow. 0.50% transparent fee (0.40% moni + 0.10% Jupiter). Non-custodial.",
+].join("\n");
+
+const TG_TOOLS_TEXT = [
+  "<b>MoniTools — Global Mini App &amp; 197-Coin Swap</b>",
+  "Launch the non-custodial Mini App right inside Telegram:",
+  "",
+  "• <b>197-Coin Swap</b> — BTC, ETH, USDT, TON, XMR, LTC &amp; more",
+  "• <b>Polymarket Calc</b> — implied odds, EV, Kelly &amp; Dutch-book arb",
+  "• <b>LLM Cost</b> — 15-model prompt token &amp; cache/batch pricing",
+  "• <b>EVM Decoder &amp; Dev Utils</b> — calldata, Keccak-256, JWT, cron",
+].join("\n");
+
+const TG_SWAP_TEXT = [
+  "<b>moni — Multi-Chain &amp; Solana Non-Custodial Swap</b>",
+  "• <b>Global 197-Coin Swap (BTC/ETH/USDT/TON/XMR):</b> launch the Mini App below",
+  "• <b>Solana Safety Shield + Jupiter Swap:</b> paste any Solana mint or run <code>/swap &lt;mint&gt;</code>",
 ].join("\n");
 
 async function tgCall(env, method, payload) {
@@ -1010,7 +1052,22 @@ async function handleTgMessage(env, message) {
   if (command) {
     const name = command[1].toLowerCase();
     if (name === "start" || name === "help") {
-      await tgSendMessage(env, chatId, TG_HELP);
+      await tgSendMessage(env, chatId, TG_HELP, { reply_markup: tgToolsKeyboard(env, chat.type) });
+      return;
+    }
+    if (name === "tools") {
+      await tgSendMessage(env, chatId, TG_TOOLS_TEXT, { reply_markup: tgToolsKeyboard(env, chat.type) });
+      return;
+    }
+    if (name === "swap") {
+      const mint = tgExtractMint(command[2] || "");
+      if (mint) {
+        await tgSendCard(env, chatId, mint);
+        return;
+      }
+      await tgSendMessage(env, chatId, TG_SWAP_TEXT, {
+        reply_markup: tgToolsKeyboard(env, chat.type, { includeSolanaSwap: true }),
+      });
       return;
     }
     if (name === "check") {
@@ -1022,7 +1079,7 @@ async function handleTgMessage(env, message) {
       await tgSendCard(env, chatId, mint);
       return;
     }
-    await tgSendMessage(env, chatId, TG_HELP);
+    await tgSendMessage(env, chatId, TG_HELP, { reply_markup: tgToolsKeyboard(env, chat.type) });
     return;
   }
 
@@ -1032,7 +1089,9 @@ async function handleTgMessage(env, message) {
     return;
   }
   // Unknown chatter in a group is ignored; a private DM gets the short guide.
-  if (chat.type === "private") await tgSendMessage(env, chatId, TG_HELP);
+  if (chat.type === "private") {
+    await tgSendMessage(env, chatId, TG_HELP, { reply_markup: tgToolsKeyboard(env, chat.type) });
+  }
 }
 
 async function handleTgInlineQuery(env, query) {
@@ -1467,5 +1526,6 @@ export const __test = {
   tgCard,
   tgExtractMint,
   tgKeyboard,
+  tgToolsKeyboard,
   cacheSize: () => safetyCache.size,
 };

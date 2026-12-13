@@ -163,7 +163,67 @@ test("/start and /help explain the bot in one message", async () => {
     assert.equal(message.parse_mode, "HTML");
     assert.match(message.text, /Paste any Solana token mint/);
     assert.match(message.text, /\/check/);
+    assert.match(message.text, /\/tools/);
+    assert.match(message.text, /\/swap/);
+    const btn = message.reply_markup?.inline_keyboard?.[0]?.[0];
+    assert.deepEqual(btn, {
+      text: "Open Global Tools & 197-Coin Swap",
+      web_app: { url: "https://tools.monis.dpdns.org/tma" },
+    });
   }
+});
+
+test("/tools launches the Global MoniTools Mini App with web_app in private and url in groups", async () => {
+  const calls = mockUpstream();
+  const dm = await tgCall("/tg/webhook", {
+    update_id: 10,
+    message: { message_id: 10, chat: { id: 42, type: "private" }, text: "/tools" },
+  });
+  assert.equal(dm.status, 200);
+  const grp = await tgCall("/tg/webhook", {
+    update_id: 11,
+    message: { message_id: 11, chat: { id: -100777, type: "supergroup" }, text: "/tools@freshbot37123_bot" },
+  });
+  assert.equal(grp.status, 200);
+
+  const [dmMsg, grpMsg] = sentMessages(calls);
+  assert.match(dmMsg.text, /MoniTools/);
+  assert.match(dmMsg.text, /197-Coin Swap/);
+  assert.deepEqual(dmMsg.reply_markup.inline_keyboard[0][0], {
+    text: "Open Global Tools & 197-Coin Swap",
+    web_app: { url: "https://tools.monis.dpdns.org/tma" },
+  });
+  assert.deepEqual(grpMsg.reply_markup.inline_keyboard[0][0], {
+    text: "Open Global Tools & 197-Coin Swap",
+    url: "https://tools.monis.dpdns.org/tma",
+  });
+});
+
+test("/swap without a mint exposes the Mini App + Solana terminal; /swap <mint> checks the mint", async () => {
+  const calls = mockUpstream();
+  const res1 = await tgCall("/tg/webhook", {
+    update_id: 12,
+    message: { message_id: 12, chat: { id: 42, type: "private" }, text: "/swap" },
+  });
+  assert.equal(res1.status, 200);
+  const res2 = await tgCall("/tg/webhook", {
+    update_id: 13,
+    message: { message_id: 13, chat: { id: 42, type: "private" }, text: `/swap ${JUP}` },
+  });
+  assert.equal(res2.status, 200);
+
+  const [launcher, card] = sentMessages(calls);
+  assert.match(launcher.text, /197-Coin Swap/);
+  assert.deepEqual(launcher.reply_markup.inline_keyboard[0][0], {
+    text: "Open Global Tools & 197-Coin Swap",
+    web_app: { url: "https://tools.monis.dpdns.org/tma" },
+  });
+  assert.deepEqual(launcher.reply_markup.inline_keyboard[1][0], {
+    text: "Open Solana Safety Swap Terminal",
+    url: "https://swap.monis.dpdns.org",
+  });
+  assert.match(card.text, /<b>🛡 JUP — ✅ SAFE<\/b> · <b>100\/100<\/b>/);
+  assert.equal(card.reply_markup.inline_keyboard[0][0].url, `https://swap.monis.dpdns.org/token/${JUP}`);
 });
 
 test("/check <mint> sends the full safety card with the swap button", async () => {
