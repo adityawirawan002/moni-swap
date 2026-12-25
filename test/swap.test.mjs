@@ -511,6 +511,42 @@ test("unknown API routes return JSON 404; unknown pages return HTML 404", async 
   assert.match(page.headers.get("content-type"), /text\/html/);
 });
 
+test("public /api/* and /.well-known/* routes emit clean CORS headers without weakening security or /tg/webhook", async () => {
+  const health = await call("/api/health");
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get("access-control-allow-origin"), "*");
+  assert.equal(health.headers.get("access-control-allow-methods"), "GET, POST, OPTIONS");
+  assert.equal(health.headers.get("access-control-allow-headers"), "Content-Type, Accept");
+  assert.equal(health.headers.get("x-content-type-options"), "nosniff");
+
+  const healthHead = await call("/api/health", { method: "HEAD" });
+  assert.equal(healthHead.status, 200);
+  assert.equal(healthHead.headers.get("access-control-allow-origin"), "*");
+
+  __test.reset();
+  await withFetch(
+    (url) => (url.includes("dexscreener") ? jsonResponse({ pairs: [] }) : jsonResponse(rpcMint())),
+    async () => {
+      const safety = await call(`/api/safety?mint=${WSOL}`);
+      assert.equal(safety.status, 200);
+      assert.equal(safety.headers.get("access-control-allow-origin"), "*");
+      assert.equal(safety.headers.get("access-control-allow-methods"), "GET, POST, OPTIONS");
+      assert.equal(safety.headers.get("access-control-allow-headers"), "Content-Type, Accept");
+    }
+  );
+
+  const safetyBad = await call("/api/safety?mint=not-a-mint");
+  assert.equal(safetyBad.status, 400);
+  assert.equal(safetyBad.headers.get("access-control-allow-origin"), "*");
+
+  const secTxt = await call("/.well-known/security.txt");
+  assert.equal(secTxt.status, 200);
+  assert.equal(secTxt.headers.get("access-control-allow-origin"), "*");
+
+  const tg = await call("/tg/webhook", { method: "POST", body: "{}" });
+  assert.equal(tg.headers.get("access-control-allow-origin"), null);
+});
+
 test("dist/worker.mjs is a single zero-dependency module under 1 MB", () => {
   const source = readFileSync(join(root, "dist/worker.mjs"), "utf8");
   const build = JSON.parse(readFileSync(join(root, "dist/build.json"), "utf8"));

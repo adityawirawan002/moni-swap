@@ -94,6 +94,12 @@ const MCP_CORS_HEADERS = {
   "access-control-allow-headers": "content-type, accept, mcp-session-id, mcp-protocol-version",
 };
 
+const API_CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "Content-Type, Accept",
+};
+
 const CURATED_BY_SYMBOL = new Map([
   ...CURATED_TOKENS.map((t) => [t.symbol.toUpperCase(), t]),
   ["WSOL", CURATED_TOKENS[0]],
@@ -255,6 +261,18 @@ function json(data, status = 200, extra = {}) {
 
 function fail(status, code, message, extra = {}) {
   return json({ error: message, code, ...extra }, status);
+}
+
+function withCors(response, cors = API_CORS_HEADERS) {
+  const headers = new Headers(response.headers);
+  for (const [k, v] of Object.entries(cors)) {
+    if (!headers.has(k)) headers.set(k, v);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 function cfgFrom(env) {
@@ -2078,6 +2096,7 @@ export default {
     const url = new URL(request.url);
     const cfg = cfgFrom(env);
     const method = request.method.toUpperCase();
+    const isPublicCorsRoute = url.pathname.startsWith("/api/") || url.pathname.startsWith("/.well-known/");
 
     if (method === "OPTIONS") {
       return new Response(null, {
@@ -2090,7 +2109,8 @@ export default {
       });
     }
 
-    try {
+    const dispatch = async () => {
+      try {
       if (url.pathname === "/api/health") {
         if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
         const body = {
@@ -2315,10 +2335,14 @@ export default {
       }
 
       return notFound(request);
-    } catch (error) {
-      const message = error && error.message ? error.message : "Unexpected worker error";
-      return fail(500, "internal_error", message, { version: VERSION });
-    }
+      } catch (error) {
+        const message = error && error.message ? error.message : "Unexpected worker error";
+        return fail(500, "internal_error", message, { version: VERSION });
+      }
+    };
+
+    const response = await dispatch();
+    return isPublicCorsRoute ? withCors(response) : response;
   },
 };
 
