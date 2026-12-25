@@ -203,9 +203,130 @@ test("safety: USDC freeze authority is disclosed as info, not a high-risk flag",
   const { value } = await withFetch(mockSafety({ rpc }), () => call(`/api/safety?mint=${USDC}`));
   const body = await value.json();
   assert.equal(body.verdict, "SAFE");
+  assert.equal(body.score, 100);
   const freeze = body.flags.find((f) => f.code === "freeze_authority");
   assert.equal(freeze.level, "info");
   assert.match(freeze.detail, /Circle/);
+});
+
+test("safety: verified blue chips (USDC, WSOL, mSOL, jitoSOL) stay SAFE 100/100 when DexScreener omits pairs or only returns quote-side pairs", async () => {
+  const MSOL = "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So";
+  const JITOSOL = "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn";
+  const USDT = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
+
+  // USDC with empty DexScreener pairs + live Circle mint/freeze authorities
+  const usdcRpc = rpcMint({ mintAuthority: TAKER, freezeAuthority: TAKER, decimals: 6, supply: "7750000000000000" });
+  const { value: usdcEmpty } = await withFetch(
+    (url) => (url.includes("dexscreener") || url.includes("geckoterminal") ? jsonResponse({ pairs: [], data: [] }) : jsonResponse(usdcRpc)),
+    () => call(`/api/safety?mint=${USDC}`)
+  );
+  const usdcBody = await usdcEmpty.json();
+  assert.equal(usdcBody.verdict, "SAFE");
+  assert.equal(usdcBody.score, 100);
+  assert.equal(usdcBody.mint.symbol, "USDC");
+  assert.ok(usdcBody.flags.some((f) => f.code === "blue_chip_liquidity" && f.level === "info"));
+  assert.ok(usdcBody.flags.some((f) => f.code === "mint_authority" && f.level === "info"));
+  assert.ok(usdcBody.flags.some((f) => f.code === "freeze_authority" && f.level === "info"));
+  assert.equal(usdcBody.flags.some((f) => f.level === "caution" || f.level === "high"), false);
+
+  // WSOL with empty DexScreener pairs
+  __test.reset();
+  const { value: wsolEmpty } = await withFetch(
+    (url) => (url.includes("dexscreener") || url.includes("geckoterminal") ? jsonResponse({ pairs: [], data: [] }) : jsonResponse(rpcMint())),
+    () => call(`/api/safety?mint=${WSOL}`)
+  );
+  const wsolBody = await wsolEmpty.json();
+  assert.equal(wsolBody.verdict, "SAFE");
+  assert.equal(wsolBody.score, 100);
+  assert.ok(wsolBody.flags.some((f) => f.code === "blue_chip_liquidity" && f.level === "info"));
+
+  // WSOL with missing FDV on DexScreener pair
+  __test.reset();
+  const { value: wsolNoFdv } = await withFetch(
+    mockSafety({ dex: dexscreener({ fdv: null }) }),
+    () => call(`/api/safety?mint=${WSOL}`)
+  );
+  const wsolNoFdvBody = await wsolNoFdv.json();
+  assert.equal(wsolNoFdvBody.verdict, "SAFE");
+  assert.equal(wsolNoFdvBody.score, 100);
+  assert.ok(wsolNoFdvBody.flags.some((f) => f.code === "fdv_liquidity" && f.level === "info"));
+
+  // USDT with spam quote-only pair + real base pair: must prefer real base pair and keep symbol USDT
+  __test.reset();
+  const usdtDex = {
+    schemaVersion: "1.0.0",
+    pairs: [
+      {
+        chainId: "solana",
+        dexId: "meteora",
+        pairAddress: "SpamPair111111111111111111111111111111111111",
+        baseToken: { address: "HK37DqSpam1111111111111111111111111111111111", name: "Spam", symbol: "$SPAM" },
+        quoteToken: { address: USDT, name: "Tether", symbol: "USDT" },
+        priceUsd: "1.00",
+        liquidity: { usd: 3_000_000_000 },
+        fdv: 99_000_000_000,
+        pairCreatedAt: Date.now() - 1000 * 60 * 60 * 24 * 60,
+        txns: { h24: { buys: 2, sells: 2 } },
+      },
+      {
+        chainId: "solana",
+        dexId: "raydium",
+        pairAddress: "RealUsdt111111111111111111111111111111111111",
+        baseToken: { address: USDT, name: "Tether", symbol: "USDT" },
+        quoteToken: { address: USDC, name: "USD Coin", symbol: "USDC" },
+        priceUsd: "1.00",
+        liquidity: { usd: 2_200_000 },
+        fdv: 3_800_000_000,
+        pairCreatedAt: Date.now() - 1000 * 60 * 60 * 24 * 400,
+        txns: { h24: { buys: 180, sells: 560 } },
+      },
+    ],
+  };
+  const { value: usdtRes } = await withFetch(
+    mockSafety({ rpc: rpcMint({ mintAuthority: TAKER, freezeAuthority: TAKER, decimals: 6 }), dex: usdtDex }),
+    () => call(`/api/safety?mint=${USDT}`)
+  );
+  const usdtBody = await usdtRes.json();
+  assert.equal(usdtBody.verdict, "SAFE");
+  assert.equal(usdtBody.score, 100);
+  assert.equal(usdtBody.mint.symbol, "USDT");
+  assert.equal(usdtBody.market.dex, "raydium");
+
+  // mSOL and jitoSOL staking mint authorities are disclosed as info and stay SAFE 100/100
+  for (const lst of [MSOL, JITOSOL]) {
+    __test.reset();
+    const { value: lstRes } = await withFetch(
+      (url) => (url.includes("dexscreener") || url.includes("geckoterminal") ? jsonResponse({ pairs: [], data: [] }) : jsonResponse(rpcMint({ mintAuthority: TAKER, freezeAuthority: null, decimals: 9 }))),
+      () => call(`/api/safety?mint=${lst}`)
+    );
+    const lstBody = await lstRes.json();
+    assert.equal(lstBody.verdict, "SAFE");
+    assert.equal(lstBody.score, 100);
+    assert.ok(lstBody.flags.some((f) => f.code === "mint_authority" && f.level === "info"));
+  }
+});
+
+test("safety: non-blue-chip SPL mint with empty DexScreener pairs still warns CAUTION / HIGH RISK", async () => {
+  const unknownMint = "9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E";
+  const { value: cleanRpcRes } = await withFetch(
+    (url) => (url.includes("dexscreener") || url.includes("geckoterminal") ? jsonResponse({ pairs: [], data: [] }) : jsonResponse(rpcMint())),
+    () => call(`/api/safety?mint=${unknownMint}`)
+  );
+  const cleanBody = await cleanRpcRes.json();
+  assert.equal(cleanBody.verdict, "CAUTION");
+  assert.equal(cleanBody.score, 55);
+  assert.ok(cleanBody.flags.some((f) => f.code === "no_market" && f.level === "caution"));
+
+  __test.reset();
+  const { value: riskyRpcRes } = await withFetch(
+    (url) => (url.includes("dexscreener") || url.includes("geckoterminal") ? jsonResponse({ pairs: [], data: [] }) : jsonResponse(rpcMint({ mintAuthority: TAKER }))),
+    () => call(`/api/safety?mint=${unknownMint}`)
+  );
+  const riskyBody = await riskyRpcRes.json();
+  assert.equal(riskyBody.verdict, "HIGH RISK");
+  assert.ok(riskyBody.score <= 20);
+  assert.ok(riskyBody.flags.some((f) => f.code === "mint_authority" && f.level === "high"));
+  assert.ok(riskyBody.flags.some((f) => f.code === "no_market" && f.level === "caution"));
 });
 
 test("safety: invalid mint is a 400", async () => {

@@ -684,7 +684,7 @@ function updateButton() {
   const s = state.safety;
   const q = state.quote;
   if (state.busy) { els.swapBtn.disabled = true; els.swapBtn.textContent = "Working"; return; }
-  if (!state.wallet) { els.swapBtn.disabled = true; els.swapBtn.textContent = "Connect wallet to swap"; return; }
+  if (!state.wallet) { els.swapBtn.disabled = false; els.swapBtn.textContent = "Connect wallet to swap"; return; }
   if (!s || s.checking) { els.swapBtn.disabled = true; els.swapBtn.textContent = "Checking token safety…"; return; }
   if (s.verdict === "HIGH RISK" && !state.highRiskAck) { els.swapBtn.disabled = true; els.swapBtn.textContent = "Acknowledge high risk to continue"; return; }
   if (!q) { els.swapBtn.disabled = true; els.swapBtn.textContent = "Enter an amount"; return; }
@@ -1170,7 +1170,15 @@ $("#flip").addEventListener("click", () => {
   scheduleQuote();
 });
 els.riskAck.addEventListener("change", () => { state.highRiskAck = els.riskAck.checked; updateButton(); });
-els.swapBtn.addEventListener("click", doSwap);
+els.swapBtn.addEventListener("click", () => {
+  if (!state.wallet) {
+    renderWalletMenu();
+    els.walletMenu.hidden = false;
+    els.walletBtn.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    return;
+  }
+  doSwap();
+});
 els.walletBtn.addEventListener("click", () => {
   renderWalletMenu();
   els.walletMenu.hidden = !els.walletMenu.hidden;
@@ -1183,7 +1191,7 @@ els.walletMenu.addEventListener("click", (event) => {
   if (choice) connectWallet(choice);
 });
 document.addEventListener("pointerdown", (event) => {
-  if (!els.walletMenu.hidden && !els.walletMenu.contains(event.target) && !els.walletBtn.contains(event.target)) els.walletMenu.hidden = true;
+  if (!els.walletMenu.hidden && !els.walletMenu.contains(event.target) && !els.walletBtn.contains(event.target) && !els.swapBtn.contains(event.target)) els.walletMenu.hidden = true;
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") { closeMenus(); els.walletMenu.hidden = true; }

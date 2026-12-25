@@ -113,6 +113,8 @@ const BLUE_CHIPS = new Map([
   ["DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", { symbol: "BONK", mintNote: "Established community token.", freezeNote: "Established community token." }],
   ["EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", { symbol: "WIF", mintNote: "Established community token.", freezeNote: "Established community token." }],
   ["27G8MtK7VtTcCHkpASjSDdkWWYfoqT6ggEuKidVJidD4", { symbol: "JLP", mintNote: "Jupiter Perps LP token.", freezeNote: "Jupiter Perps LP token." }],
+  ["mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So", { symbol: "mSOL", mintNote: "Marinade staking program mints mSOL on SOL deposits; standard for liquid staking.", freezeNote: "Marinade staked SOL has no freeze authority." }],
+  ["J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", { symbol: "JitoSOL", mintNote: "Jito stake pool program mints JitoSOL on SOL deposits; standard for liquid staking.", freezeNote: "Jito staked SOL has no freeze authority." }],
 ]);
 
 const B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -469,8 +471,14 @@ async function readMarket(mint, cfg) {
     dsErr = err;
   }
   const pairs = (result && result.ok && result.data && result.data.pairs) || [];
-  const solana = pairs.filter((pair) => pair && pair.chainId === "solana" && pair.baseToken);
-  if (!solana.length && cfg.dsBase === DEXSCREENER) {
+  const solanaAll = pairs.filter((pair) => pair && pair.chainId === "solana" && pair.baseToken);
+  const baseMatches = solanaAll.filter((pair) => pair.baseToken.address === mint);
+  const quoteOnly =
+    solanaAll.length > 0 &&
+    baseMatches.length === 0 &&
+    solanaAll.every((pair) => pair.quoteToken && pair.quoteToken.address === mint);
+  const solana = baseMatches.length > 0 ? baseMatches : solanaAll;
+  if (!solanaAll.length && cfg.dsBase === DEXSCREENER) {
     try {
       const gt = await fetchJson(
         `https://api.geckoterminal.com/api/v2/networks/solana/tokens/${mint}/pools?page=1`,
@@ -551,6 +559,7 @@ async function readMarket(mint, cfg) {
       websites: pair.info && Array.isArray(pair.info.websites) ? pair.info.websites.length : 0,
       imageUrl: (pair.info && pair.info.imageUrl) || null,
       pairCount: solana.length,
+      quoteOnly,
     },
   };
 }
@@ -561,6 +570,8 @@ function assess(mintAddress, mint, market, sources) {
     flags.push({ level, code, label, value, detail });
   };
   const blue = BLUE_CHIPS.get(mintAddress);
+  const curated = CURATED_BY_MINT.get(mintAddress);
+  const verifiedBlue = Boolean(blue && mint && mint.exists && mint.isMint);
 
   if (!mint) {
     add("caution", "rpc_unavailable", "Mint account", "Unreadable", "Solana RPC did not answer. Authority checks are unavailable.");
@@ -570,7 +581,13 @@ function assess(mintAddress, mint, market, sources) {
     add("high", "not_a_mint", "Mint account", "Not an SPL mint", "This address is not a token mint account.");
   } else {
     const supplyUnits = mint.supply !== null && mint.decimals !== null ? Number(mint.supply) / 10 ** mint.decimals : null;
-    const supplyLabel = supplyUnits !== null ? `${compact(supplyUnits)} ${(market && market.symbol) || (blue && blue.symbol) || "token"} supply` : "Supply unavailable";
+    const displaySymbol =
+      (blue && blue.symbol) ||
+      (market && !market.quoteOnly && market.symbol) ||
+      (curated && curated.symbol) ||
+      (market && market.symbol) ||
+      "token";
+    const supplyLabel = supplyUnits !== null ? `${compact(supplyUnits)} ${displaySymbol} supply` : "Supply unavailable";
     add(
       "ok",
       "mint_account",
@@ -619,10 +636,20 @@ function assess(mintAddress, mint, market, sources) {
     }
   }
 
-  if (!market) {
-    add("caution", "no_market", "Liquidity", "No pair found", "DexScreener has no Solana pair for this mint. Liquidity is unverified.");
-    add("caution", "pair_age", "Pair age", "Unknown", "No pair creation date is available.");
-    add("caution", "trade_balance", "24h buys / sells", "No trades", "No 24-hour trade data is available.");
+  if (!market || (verifiedBlue && market.quoteOnly)) {
+    if (verifiedBlue) {
+      add(
+        "info",
+        "blue_chip_liquidity",
+        "Liquidity",
+        "Multi-venue",
+        "Major Solana blue-chip asset — deep multi-venue liquidity on Jupiter Ultra."
+      );
+    } else {
+      add("caution", "no_market", "Liquidity", "No pair found", "DexScreener has no Solana pair for this mint. Liquidity is unverified.");
+      add("caution", "pair_age", "Pair age", "Unknown", "No pair creation date is available.");
+      add("caution", "trade_balance", "24h buys / sells", "No trades", "No 24-hour trade data is available.");
+    }
   } else {
     const liquidity = market.liquidityUsd;
     if (liquidity === null) {
@@ -648,14 +675,26 @@ function assess(mintAddress, mint, market, sources) {
     const buys = market.buys24h;
     const sells = market.sells24h;
     if (buys === null || sells === null || buys + sells < 20) {
-      add("caution", "trade_balance", "24h buys / sells", "Thin sample", "Too few trades to judge order flow.");
+      if (verifiedBlue) {
+        add("info", "trade_balance", "24h buys / sells", "Multi-venue", "Single-pool sample is small; Jupiter Ultra routes across deep multi-venue liquidity.");
+      } else {
+        add("caution", "trade_balance", "24h buys / sells", "Thin sample", "Too few trades to judge order flow.");
+      }
     } else {
       const ratio = buys / Math.max(1, sells);
       const label = `${buys} / ${sells}`;
       if (ratio < 0.33) {
-        add("high", "sell_pressure", "24h buys / sells", label, "Sells outnumber buys more than 3:1. Exit liquidity is thin.");
+        if (verifiedBlue) {
+          add("info", "trade_balance", "24h buys / sells", label, "Single-pool order flow on a major blue-chip asset; Jupiter Ultra routes across deep multi-venue liquidity.");
+        } else {
+          add("high", "sell_pressure", "24h buys / sells", label, "Sells outnumber buys more than 3:1. Exit liquidity is thin.");
+        }
       } else if (ratio < 0.6) {
-        add("caution", "sell_skew", "24h buys / sells", label, "Sell pressure is elevated.");
+        if (verifiedBlue) {
+          add("info", "trade_balance", "24h buys / sells", label, "Single-pool order flow on a major blue-chip asset; Jupiter Ultra routes across deep multi-venue liquidity.");
+        } else {
+          add("caution", "sell_skew", "24h buys / sells", label, "Sell pressure is elevated.");
+        }
       } else {
         add("ok", "trade_balance", "24h buys / sells", label, `Buy/sell ratio ${ratio.toFixed(2)}.`);
       }
@@ -677,6 +716,8 @@ function assess(mintAddress, mint, market, sources) {
       } else {
         add("ok", "fdv_liquidity", "FDV / liquidity", `${ratio.toFixed(1)}×`, `FDV ${usd(market.fdv)} against ${usd(effectiveLiquidity)} liquidity.`);
       }
+    } else if (verifiedBlue) {
+      add("info", "fdv_liquidity", "FDV / liquidity", "Multi-venue", "Major Solana blue-chip asset — FDV omitted by DexScreener pair feed.");
     } else {
       add("caution", "fdv_liquidity", "FDV / liquidity", "Unknown", "FDV or liquidity is missing from the pair data.");
     }
@@ -719,11 +760,23 @@ async function safetyFor(mint, cfg) {
   ];
 
   const verdict = assess(mint, mintData, market, sources);
+  const blue = BLUE_CHIPS.get(mint);
+  const curated = CURATED_BY_MINT.get(mint);
   const payload = {
     mint: {
       address: mint,
-      symbol: (market && market.symbol) || (mintData && mintData.symbol) || null,
-      name: (market && market.name) || null,
+      symbol:
+        (blue && blue.symbol) ||
+        (market && !market.quoteOnly && market.symbol) ||
+        (curated && curated.symbol) ||
+        (market && market.symbol) ||
+        (mintData && mintData.symbol) ||
+        null,
+      name:
+        (curated && curated.name) ||
+        (market && !market.quoteOnly && market.name) ||
+        (market && market.name) ||
+        null,
       decimals: mintData ? mintData.decimals ?? null : null,
       supply: mintData ? mintData.supply ?? null : null,
       mintAuthority: mintData ? mintData.mintAuthority ?? null : null,
