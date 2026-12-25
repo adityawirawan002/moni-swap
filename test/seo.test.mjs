@@ -12,6 +12,14 @@ const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
 const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const WIF = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+const WSOL = "So11111111111111111111111111111111111111112";
+const MSOL = "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So";
+const JITOSOL = "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn";
+const PNUT = "2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump";
+const PUMP = "pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn";
+const CBBTC = "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij";
+const MOODENG = "ED5nyyWEzpPPiWimP8vYm7sD7TD3LAt3Q3gRTWHzPJBY";
+const SPX = "J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr";
 
 function call(path, init = {}, env = ENV) {
   return worker.fetch(new Request(`https://swap.test${path}`, init), env, {});
@@ -34,11 +42,13 @@ test("GET /token/<mint> serves mint-specific SEO and pre-selects the output toke
   assert.match(html, /<meta property="og:url" content="https:\/\/swap\.test\/token\/JUP/);
   assert.match(html, /"@type":"FinancialProduct"/);
   assert.match(html, /"@type":"WebApplication"/);
+  assert.match(html, /"@type":"FAQPage"/);
   assert.match(html, new RegExp(`"out":"${JUP}"`));
   assert.match(html, /"outMeta":\{"symbol":"JUP","name":"Jupiter"/);
   assert.match(html, /Popular token checks/);
   assert.match(html, new RegExp(`href="/token/${BONK}"`));
-  assert.doesNotMatch(html, /__SEO_|__POPULAR_LINKS__/);
+  assert.doesNotMatch(html, /__SEO_|__POPULAR_LINKS__|__QUICK_LINKS__/);
+  assert.doesNotMatch(html, /<!--<script type="application\/ld\+json">/);
 });
 
 test("GET /token/<invalid> is a 404 with noindex and no terminal", async () => {
@@ -97,20 +107,140 @@ test("/sitemap.xml lists the root plus every curated token landing page", async 
   assert.match(res.headers.get("content-type"), /application\/xml/);
   const xml = await res.text();
   assert.match(xml, /<loc>https:\/\/swap\.test\/<\/loc>/);
-  assert.equal((xml.match(/<loc>https:\/\/swap\.test\/token\//g) || []).length, 25);
-  for (const mint of [JUP, BONK, USDC, WIF, "So11111111111111111111111111111111111111112"]) {
+  const allLocs = xml.match(/<loc>https:\/\/swap\.test\//g) || [];
+  const tokenLocs = xml.match(/<loc>https:\/\/swap\.test\/token\//g) || [];
+  assert.ok(allLocs.length >= 51, `expected >= 51 sitemap URLs, got ${allLocs.length}`);
+  assert.equal(allLocs.length, 51);
+  assert.equal(tokenLocs.length, 50);
+  for (const mint of [JUP, BONK, USDC, WIF, WSOL, PNUT, PUMP, CBBTC, MOODENG, SPX]) {
     assert.match(xml, new RegExp(`<loc>https://swap\\.test/token/${mint}</loc>`));
   }
 });
 
 test("curated mint table is complete and every mint is a valid base58 pubkey", () => {
-  assert.equal(__test.curated.length, 25);
+  assert.ok(__test.curated.length >= 50, `expected >= 50 curated tokens, got ${__test.curated.length}`);
+  assert.equal(__test.curated.length, 50);
   const symbols = __test.curated.map((token) => token.symbol);
-  assert.equal(new Set(symbols).size, 25);
-  assert.equal(new Set(__test.curated.map((token) => token.mint)).size, 25);
+  assert.equal(new Set(symbols).size, 50);
+  assert.equal(new Set(symbols.map((s) => s.toUpperCase())).size, 50);
+  assert.equal(new Set(__test.curated.map((token) => token.mint)).size, 50);
   for (const token of __test.curated) {
     assert.ok(__test.isPubkey(token.mint), `${token.symbol} mint must be base58`);
     assert.ok(Number.isInteger(token.decimals), `${token.symbol} decimals`);
+  }
+});
+
+test("newly added /token/<mint> pages render HTTP 200, token-specific FAQPage JSON-LD, canonical URL, and internal-link strips", async () => {
+  for (const [symbol, mint] of [
+    ["PNUT", PNUT],
+    ["PUMP", PUMP],
+    ["CBBTC", CBBTC],
+    ["MOODENG", MOODENG],
+  ]) {
+    const res = await call(`/token/${mint}`);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.match(html, new RegExp(`<link rel="canonical" href="https://swap\\.test/token/${mint}">`));
+    assert.doesNotMatch(html, /<!--<script type="application\/ld\+json">/);
+
+    const ldBlocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    assert.ok(ldBlocks.length >= 2, `expected >= 2 JSON-LD blocks on /token/${mint}`);
+    const tokenGraph = JSON.parse(ldBlocks[1][1])["@graph"];
+    const webApp = tokenGraph.find((item) => item["@type"] === "WebApplication");
+    const faq = tokenGraph.find((item) => item["@type"] === "FAQPage");
+    assert.ok(webApp, `expected WebApplication in token JSON-LD for ${symbol}`);
+    assert.ok(faq, `expected FAQPage in token JSON-LD for ${symbol}`);
+    const questions = faq.mainEntity.map((q) => q.name);
+    assert.ok(
+      questions.includes(`How does MoniSwap check if ${symbol} is a rug pull?`),
+      `missing rug-pull FAQ for ${symbol}`
+    );
+    assert.ok(questions.includes("Is MoniSwap non-custodial?"));
+    assert.ok(questions.includes("What is the swap fee?"));
+
+    // Quick rug-check strip (8-10 chips) + full 50-token directory
+    const quickNavMatch = html.match(/<nav class="quick-checks"[\s\S]*?<\/nav>/);
+    assert.ok(quickNavMatch, "expected quick-checks internal-link strip");
+    const quickChips = quickNavMatch[0].match(/href="\/token\/[^"]+"/g) || [];
+    assert.ok(quickChips.length >= 8 && quickChips.length <= 10, `expected 8-10 quick chips, got ${quickChips.length}`);
+
+    const popularNavMatch = html.match(/<nav class="popular-links"[\s\S]*?<\/nav>/);
+    assert.ok(popularNavMatch, "expected popular-links directory");
+    const popularChips = popularNavMatch[0].match(/href="\/token\/[^"]+"/g) || [];
+    assert.equal(popularChips.length, 50);
+    assert.match(popularNavMatch[0], new RegExp(`href="/token/${mint}" aria-current="page"`));
+  }
+});
+
+test("blue chips (USDC, WSOL, JUP, mSOL, jitoSOL) remain SAFE 100/100 and new meme tokens do not bypass rug checks", async () => {
+  const prevFetch = globalThis.fetch;
+  const makeRpc = ({ mintAuthority = null, freezeAuthority = null, decimals = 6 } = {}) => ({
+    jsonrpc: "2.0",
+    id: 1,
+    result: {
+      value: {
+        owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        data: {
+          program: "spl-token",
+          parsed: {
+            type: "mint",
+            info: { decimals, isInitialized: true, mintAuthority, freezeAuthority, supply: "1000000000000" },
+          },
+        },
+      },
+    },
+  });
+  try {
+    const blueCases = [
+      [USDC, { mintAuthority: "2wmVCSfPxGPjrnMMn7rchp4uaeoTqN39mXFC2zhPdri9", freezeAuthority: "3sNBr7kMccME5D55xNgsmYpZnzPgP2g12CixAajXypn6", decimals: 6 }],
+      [WSOL, { decimals: 9 }],
+      [JUP, { decimals: 6 }],
+      [MSOL, { mintAuthority: "3JLPCS1qM2zRw3Dp6V4hZnYHd4toMNPkNesXdX9tg6KM", decimals: 9 }],
+      [JITOSOL, { mintAuthority: "6iQKfEyhr3bZMotVkW6beNZz5CPAkiwvgV2CTje9pVSS", decimals: 9 }],
+    ];
+    for (const [mint, rpcOpts] of blueCases) {
+      __test.reset();
+      globalThis.fetch = async (url) => {
+        const u = String(url);
+        if (u.includes("dexscreener") || u.includes("geckoterminal")) {
+          return new Response(JSON.stringify({ pairs: [], data: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify(makeRpc(rpcOpts)), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      };
+      const res = await call(`/api/safety?mint=${mint}`);
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.verdict, "SAFE", `${mint} must remain SAFE`);
+      assert.equal(body.score, 100, `${mint} must remain 100/100`);
+    }
+
+    // Newly added meme token (PNUT) must NOT get blue-chip exemption when DexScreener has no pairs
+    __test.reset();
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("dexscreener") || u.includes("geckoterminal")) {
+        return new Response(JSON.stringify({ pairs: [], data: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify(makeRpc({ decimals: 6 })), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const pnutRes = await call(`/api/safety?mint=${PNUT}`);
+    const pnutBody = await pnutRes.json();
+    assert.notEqual(pnutBody.verdict, "SAFE");
+    assert.ok(pnutBody.score < 80, `expected non-blue-chip PNUT without market data to score < 80, got ${pnutBody.score}`);
+  } finally {
+    globalThis.fetch = prevFetch;
   }
 });
 
@@ -169,6 +299,12 @@ test("escHtml strictly escapes HTML special characters and hostile /token/<inval
   const hostileHtml = await hostileRes.text();
   assert.doesNotMatch(hostileHtml, /<svg\/onload=1>/);
   assert.match(hostileHtml, /&quot;&gt;&lt;svg\/onload=1&gt;/);
+
+  const hostileTokenRes = await call(`/token/${PNUT}`, {}, { ...ENV, PUBLIC_ORIGIN: 'https://swap.test/</script><svg/onload=1>' });
+  assert.equal(hostileTokenRes.status, 200);
+  const hostileTokenHtml = await hostileTokenRes.text();
+  assert.doesNotMatch(hostileTokenHtml, /<svg\/onload=1>/);
+  assert.doesNotMatch(hostileTokenHtml, /<\/script><svg/);
 });
 
 test("GET and HEAD /favicon.ico return 200 SVG to prevent browser 404 errors", async () => {

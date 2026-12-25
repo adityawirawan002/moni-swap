@@ -36,9 +36,10 @@ const TG_API = "https://api.telegram.org";
 
 /*
  * Curated mainnet mints for the /token/<mint> landing pages and sitemap.
- * Every entry was verified against api.jup.ag/tokens/v2/search (exact id,
- * symbol and decimals) on 2026-12-13. Keep this list and the page's token
- * menu in sync; the Worker is the single source of truth for SEO metadata.
+ * Every entry was live-verified against Jupiter Tokens V2, Solana Mainnet RPC
+ * (getMultipleAccounts jsonParsed decimals), and DexScreener liquidity
+ * (initial 25 on 2026-12-13, expanded to 50 on 2026-12-25). The Worker is the
+ * single source of truth for SEO metadata, sitemap, and MCP discovery.
  */
 const CURATED_TOKENS = [
   { symbol: "SOL", name: "Solana", mint: WSOL, decimals: 9 },
@@ -66,7 +67,34 @@ const CURATED_TOKENS = [
   { symbol: "W", name: "Wormhole", mint: "85VBFQZC9TZkfaptBWjvUw7YbZjy52A6mjtPGjstQAmQ", decimals: 6 },
   { symbol: "MSOL", name: "Marinade staked SOL", mint: "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So", decimals: 9 },
   { symbol: "JITOSOL", name: "Jito Staked SOL", mint: "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn", decimals: 9 },
+  { symbol: "PNUT", name: "Peanut the Squirrel", mint: "2qEHjDLDLbuBgRYvsxhc5D6uDWAivNFZGan56P1tpump", decimals: 6 },
+  { symbol: "GRASS", name: "Grass", mint: "Grass7B4RdKfBCjTKgSqnXkqjwiGvQyFbuSCUJr3XXjs", decimals: 9 },
+  { symbol: "ME", name: "Magic Eden", mint: "MEFNBXixkEbait3xn9bkm8WsJzXtVsaJEn4c8Sam21u", decimals: 6 },
+  { symbol: "GOAT", name: "Goatseus Maximus", mint: "CzLSujWBLFsSjncfkh59rUFqvafWcY5tzedWJSuypump", decimals: 6 },
+  { symbol: "MOODENG", name: "Moo Deng", mint: "ED5nyyWEzpPPiWimP8vYm7sD7TD3LAt3Q3gRTWHzPJBY", decimals: 6 },
+  { symbol: "SPX", name: "SPX6900", mint: "J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr", decimals: 8 },
+  { symbol: "GIGA", name: "GIGACHAD", mint: "63LfDmNb3MQ8mw9MtZ2To9bEA2M71kZUUGq5tiJxcqj9", decimals: 5 },
+  { symbol: "MELANIA", name: "Melania Meme", mint: "FUAfBo2jgks6gB4Z4LfZkqSZgzNucisEHqnNebaRxM1P", decimals: 6 },
+  { symbol: "INF", name: "Sanctum Infinity", mint: "5oVNBeEEQvYi1cX3ir8Dx5n1P7pdxydbGF2X4TxVusJm", decimals: 9 },
+  { symbol: "BSOL", name: "BlazeStake Staked SOL", mint: "bSo13r4TkiE4KumL71LsHTPpL2euBYLFx6h9HP3piy1", decimals: 9 },
+  { symbol: "NOS", name: "Nosana", mint: "nosXBVoaCTtYdLvKY6Csb4AC8JCdQKKAaWYtx2ZMoo7", decimals: 6 },
+  { symbol: "PUMP", name: "Pump", mint: "pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn", decimals: 6 },
+  { symbol: "CBBTC", name: "Coinbase Wrapped BTC", mint: "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", decimals: 8 },
+  { symbol: "WBTC", name: "Wrapped BTC (Portal)", mint: "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", decimals: 8 },
+  { symbol: "PYUSD", name: "PayPal USD", mint: "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo", decimals: 6 },
+  { symbol: "USDG", name: "Global Dollar", mint: "2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH", decimals: 6 },
+  { symbol: "JUPSOL", name: "Jupiter Staked SOL", mint: "jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v", decimals: 9 },
+  { symbol: "MET", name: "Meteora", mint: "METvsvVRapdj9cFLzq4Tr43xK4tAjQfwX76z3n6mWQL", decimals: 6 },
+  { symbol: "VIRTUAL", name: "Virtual Protocol", mint: "3iQL8BFS2vE7mww4ehAqQHAsbmRNCrPxizWAT2Zfyr9y", decimals: 9 },
+  { symbol: "ZEREBRO", name: "zerebro", mint: "8x5VqbHA8D7NkD52uNuS5nnt3PwA8pLD34ymskeSo2Wn", decimals: 6 },
+  { symbol: "ACT", name: "Act I : The AI Prophecy", mint: "GJAFwWjJ3vnTsrQVabjBVK2TYB1YtRCQXRDfDgUnpump", decimals: 6 },
+  { symbol: "CHILLGUY", name: "Just a chill guy", mint: "Df6yfrKC8kZE3KNkrHERKzAetSxbrWeniQfyJY4Jpump", decimals: 6 },
+  { symbol: "FWOG", name: "FWOG", mint: "A8C3xuqscfmyLrte3VmTqrAq8kgMASius9AFNANwpump", decimals: 6 },
+  { symbol: "PONKE", name: "PONKE", mint: "5z3EqYQo9HiCEs3R84RCDMu2n7anpDMxRhdK8PSWmrRC", decimals: 9 },
+  { symbol: "ORE", name: "ORE", mint: "oreoU2P8bN6jkk3jbaiVxYnG1dCXcYxwhwyK9jSybcp", decimals: 11 },
 ];
+
+const QUICK_CHECK_SYMBOLS = ["SOL", "JUP", "BONK", "WIF", "PENGU", "TRUMP", "FARTCOIN", "PUMP", "PNUT", "CBBTC"];
 
 const CURATED_BY_MINT = new Map(CURATED_TOKENS.map((token) => [token.mint, token]));
 
@@ -1444,31 +1472,66 @@ function seoFor(mint, origin) {
   const description = `Check ${symbol} (${mint}) before you swap: live mint and freeze authority, liquidity, pair age and 24h buy/sell flow, then route through Jupiter Ultra. 0.50% transparent fee. Non-custodial.`;
   const ogTitle = `${symbol} rug check — SAFE, CAUTION or HIGH RISK before you swap`;
   const ogDescription = `Live safety terminal for ${symbol}: authority, liquidity, pair age and order flow. One-click Jupiter Ultra swap with a transparent 0.50% fee.`;
+  const safeSymbol = escHtml(symbol);
+  const safeName = escHtml(meta.name);
+  const safeMint = escHtml(mint);
+  const safeOrigin = escHtml(origin);
+  const safeCanonical = `${safeOrigin}/token/${safeMint}`;
+  const safeDescription = escHtml(description);
   const graph = {
     "@context": "https://schema.org",
     "@graph": [
       {
         "@type": "WebApplication",
-        name: `moni — ${symbol} Rug Check & Swap`,
-        url: canonical,
+        name: `moni — ${safeSymbol} Rug Check & Swap`,
+        url: safeCanonical,
         applicationCategory: "FinanceApplication",
         operatingSystem: "Web",
-        description,
+        description: safeDescription,
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         featureList: [
-          `Live ${symbol} mint and freeze authority checks`,
+          `Live ${safeSymbol} mint and freeze authority checks`,
           "DexScreener liquidity, pair age and 24h order-flow checks",
           "Jupiter Ultra swap routing with a transparent 0.50% fee",
         ],
       },
       {
         "@type": "FinancialProduct",
-        name: `${symbol} (${meta.name})`,
-        identifier: mint,
-        url: canonical,
-        description: `Pre-swap safety report and instant swap terminal for the Solana token ${symbol}.`,
-        provider: { "@type": "Organization", name: "moni", url: origin },
+        name: `${safeSymbol} (${safeName})`,
+        identifier: safeMint,
+        url: safeCanonical,
+        description: `Pre-swap safety report and instant swap terminal for the Solana token ${safeSymbol}.`,
+        provider: { "@type": "Organization", name: "moni", url: safeOrigin },
         offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      },
+      {
+        "@type": "FAQPage",
+        mainEntity: [
+          {
+            "@type": "Question",
+            name: `How does MoniSwap check if ${safeSymbol} is a rug pull?`,
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: `MoniSwap reads the ${safeSymbol} (${safeMint}) mint account directly from Solana RPC to verify mint authority, freeze authority, supply, decimals, and Token-2022 hazards, then checks DexScreener for the deepest Solana pool's liquidity, pair age, FDV, and 24h buy/sell order flow before returning a live SAFE, CAUTION, or HIGH RISK verdict.`,
+            },
+          },
+          {
+            "@type": "Question",
+            name: "Is MoniSwap non-custodial?",
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: "Yes. MoniSwap never holds your tokens or private keys. Quotes are built via Jupiter Ultra, signed directly inside your Solana wallet, and submitted straight to Jupiter's execute endpoint.",
+            },
+          },
+          {
+            "@type": "Question",
+            name: "What is the swap fee?",
+            acceptedAnswer: {
+              "@type": "Answer",
+              text: "MoniSwap charges a transparent 0.50% Jupiter Ultra referral fee only when a swap settles (0.40% net to MoniSwap and 0.10% to Jupiter). There are no listing fees, hidden spread markups, or token gates.",
+            },
+          },
+        ],
       },
     ],
   };
@@ -1478,14 +1541,25 @@ function seoFor(mint, origin) {
     canonical,
     ogTitle,
     ogDescription,
-    extraJsonLd: `<script type="application/ld+json">${JSON.stringify(graph).replace(/</g, "\\u003c")}</script>`,
+    extraJsonLd: `<script type="application/ld+json">${JSON.stringify(graph).replace(/</g, "\\u003c").replace(/>/g, "\\u003e")}</script>`,
   };
 }
 
-function popularLinks() {
-  return CURATED_TOKENS.map(
-    (token) => `<a href="/token/${token.mint}" title="Check ${escHtml(token.name)} (${escHtml(token.symbol)}) before you swap">${escHtml(token.symbol)}</a>`
-  ).join("");
+function quickCheckLinks(activeMint = "") {
+  return QUICK_CHECK_SYMBOLS.map((sym) => CURATED_BY_SYMBOL.get(sym))
+    .filter(Boolean)
+    .map((token) => {
+      const current = token.mint === activeMint ? ' aria-current="page"' : "";
+      return `<a href="/token/${escHtml(token.mint)}"${current} title="Rug-check ${escHtml(token.name)} (${escHtml(token.symbol)})">${escHtml(token.symbol)}</a>`;
+    })
+    .join("");
+}
+
+function popularLinks(activeMint = "") {
+  return CURATED_TOKENS.map((token) => {
+    const current = token.mint === activeMint ? ' aria-current="page"' : "";
+    return `<a href="/token/${escHtml(token.mint)}"${current} title="Check ${escHtml(token.name)} (${escHtml(token.symbol)}) before you swap">${escHtml(token.symbol)}</a>`;
+  }).join("");
 }
 
 function renderPage(request, env, options = {}) {
@@ -1526,8 +1600,9 @@ function renderPage(request, env, options = {}) {
     ["__SEO_CANONICAL__", escHtml(seo.canonical)],
     ["__SEO_OG_TITLE__", escHtml(seo.ogTitle)],
     ["__SEO_OG_DESC__", escHtml(seo.ogDescription)],
-    ["__SEO_JSONLD__", seo.extraJsonLd],
-    ["__POPULAR_LINKS__", popularLinks()],
+    ["<!--__SEO_JSONLD__-->", seo.extraJsonLd],
+    ["__QUICK_LINKS__", quickCheckLinks(out)],
+    ["__POPULAR_LINKS__", popularLinks(out)],
   ];
   let html = PAGE_HTML;
   for (const [placeholder, value] of replacements) html = html.replaceAll(placeholder, () => value);

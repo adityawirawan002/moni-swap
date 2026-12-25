@@ -40,6 +40,7 @@ for (const placeholder of [
   "__SEO_OG_TITLE__",
   "__SEO_OG_DESC__",
   "__SEO_JSONLD__",
+  "__QUICK_LINKS__",
   "__POPULAR_LINKS__",
 ]) {
   assert(page.includes(placeholder), `src/page.html must contain ${placeholder}`);
