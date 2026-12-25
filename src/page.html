@@ -314,6 +314,13 @@ h1 .accent{color:var(--lime)}
 .popular-links{display:flex;flex-wrap:wrap;gap:7px}
 .popular-links a{font-family:var(--mono);font-size:11px;letter-spacing:.04em;color:var(--muted);text-decoration:none;border:1px solid var(--line-2);border-radius:999px;padding:5px 9px;background:rgba(236,233,226,.02)}
 .popular-links a:hover,.popular-links a:focus-visible{color:var(--lime);border-color:rgba(201,242,109,.4);background:var(--lime-soft)}
+.companion-tools{border-top:1px solid var(--line);margin-top:26px;padding:22px 0 6px}
+.companion-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.companion-card{display:flex;flex-direction:column;gap:4px;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:rgba(12,15,20,.55);text-decoration:none;color:var(--text);transition:border-color .15s,background .15s}
+.companion-card:hover,.companion-card:focus-visible{border-color:rgba(201,242,109,.4);background:var(--lime-soft);outline:none}
+.companion-card b{font-size:12.5px;font-weight:500;color:var(--text)}
+.companion-card span{font-size:11.5px;color:var(--dim);line-height:1.4}
+.companion-card code{font-family:var(--mono);font-size:10.5px;color:var(--lime);word-break:break-word}
 
 .menu{
   position:absolute;z-index:60;top:calc(100% + 8px);right:0;width:min(344px,calc(100vw - 32px));
@@ -344,6 +351,7 @@ h1 .accent{color:var(--lime)}
   .intro-side{border-left:0;border-top:1px solid var(--line);padding:18px 0 0 12px;grid-template-columns:repeat(3,1fr);gap:16px}
   .grid{grid-template-columns:minmax(0,1fr)}
   h1{max-width:18ch}
+  .companion-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:680px){
   .shell{padding:0 16px}
@@ -365,6 +373,7 @@ h1 .accent{color:var(--lime)}
   .flag{grid-template-columns:20px minmax(0,1fr) auto;gap:9px}
   .flag-val{text-align:right;padding-top:1px;white-space:nowrap}
   .ledger-split{font-size:12px;gap:7px}
+  .companion-grid{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
@@ -498,10 +507,38 @@ h1 .accent{color:var(--lime)}
     <nav class="popular-links" aria-label="Popular token checks">__POPULAR_LINKS__</nav>
   </section>
 
+  <section class="companion-tools" aria-labelledby="companion-title">
+    <div class="popular-head">
+      <h2 id="companion-title">Companion tools</h2>
+      <p>Rug-shield checks for AI agents, browser tabs, cross-chain bridges and Polymarket.</p>
+    </div>
+    <nav class="companion-grid" aria-label="Companion tools">
+      <a class="companion-card" href="https://adityawirawan002.github.io/solana-rug-swap-mcp/" target="_blank" rel="noopener noreferrer">
+        <b>Solana Rug-Shield MCP</b>
+        <code>npx @moni73/solana-rug-swap-mcp</code>
+      </a>
+      <a class="companion-card" href="https://github.com/adityawirawan002/solana-rug-shield-extension" target="_blank" rel="noopener noreferrer">
+        <b>Browser Extension</b>
+        <span>DexScreener &amp; Pump.fun live safety overlay</span>
+      </a>
+      <a class="companion-card" href="https://route.monis.dpdns.org/bridge/solana-to-base" target="_blank" rel="noopener noreferrer">
+        <b>Bridge Solana ↔ Base</b>
+        <span>AgentRoute cross-chain swap &amp; bridge</span>
+      </a>
+      <a class="companion-card" href="https://sharp.monis.dpdns.org/" target="_blank" rel="noopener noreferrer">
+        <b>Polymarket CLOB V2 Radar</b>
+        <span>Sharp whale flow &amp; live edge terminal</span>
+      </a>
+    </nav>
+  </section>
+
   <footer class="foot">
     <div>Non-custodial. Your keys never leave your wallet. Safety checks are heuristics, not an audit.</div>
     <div class="foot-links">
-      <a href="https://route.monis.dpdns.org/?mode=bridge&fromChain=solana&toChain=base&tokenIn=USDC&amount=100" target="_blank" rel="noopener noreferrer">Bridge to EVM (AgentRoute)</a>
+      <a href="https://adityawirawan002.github.io/solana-rug-swap-mcp/" target="_blank" rel="noopener noreferrer">Rug-Shield MCP</a>
+      <a href="https://github.com/adityawirawan002/solana-rug-shield-extension" target="_blank" rel="noopener noreferrer">Browser Extension</a>
+      <a href="https://route.monis.dpdns.org/bridge/solana-to-base" target="_blank" rel="noopener noreferrer">Bridge Solana ↔ Base (AgentRoute)</a>
+      <a href="https://sharp.monis.dpdns.org/" target="_blank" rel="noopener noreferrer">Polymarket CLOB V2 Radar (Sharp)</a>
       <a href="https://jup.ag" target="_blank" rel="noopener noreferrer">Jupiter</a>
       <a href="https://solscan.io" target="_blank" rel="noopener noreferrer">Solscan</a>
       <a href="/api/health">API health</a>

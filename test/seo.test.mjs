@@ -119,3 +119,66 @@ test("HEAD /token/<mint> returns the SEO headers without a body", async () => {
   assert.equal(res.status, 200);
   assert.equal((await res.text()).length, 0);
 });
+
+test("GET / and /token/<mint> include companion tools links, OpenGraph, canonical, and valid JSON-LD", async () => {
+  for (const path of ["/", `/token/${JUP}`, `/token/${USDC}`]) {
+    const res = await call(path);
+    assert.equal(res.status, 200);
+    const csp = res.headers.get("content-security-policy") || "";
+    assert.match(csp, /script-src[^;]*https:\/\/static\.cloudflareinsights\.com/);
+    assert.match(csp, /connect-src[^;]*https:\/\/cloudflareinsights\.com/);
+
+    const html = await res.text();
+    assert.match(html, /<link rel="canonical" href="https:\/\/swap\.test\//);
+    assert.match(html, /<meta property="og:title" content="/);
+    assert.match(html, /<meta property="og:description" content="/);
+    assert.match(html, /<meta property="og:url" content="https:\/\/swap\.test\//);
+    assert.match(html, /<meta property="og:image" content="https:\/\/swap\.test\/og\.png">/);
+
+    assert.match(html, /https:\/\/adityawirawan002\.github\.io\/solana-rug-swap-mcp\//);
+    assert.match(html, /npx @moni73\/solana-rug-swap-mcp/);
+    assert.match(html, /https:\/\/github\.com\/adityawirawan002\/solana-rug-shield-extension/);
+    assert.match(html, /https:\/\/route\.monis\.dpdns\.org\/bridge\/solana-to-base/);
+    assert.match(html, /https:\/\/sharp\.monis\.dpdns\.org\//);
+
+    const ldBlocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    assert.ok(ldBlocks.length >= (path === "/" ? 1 : 2), `expected JSON-LD blocks on ${path}`);
+    let hasWebApp = false;
+    for (const [, raw] of ldBlocks) {
+      const parsed = JSON.parse(raw);
+      const items = Array.isArray(parsed["@graph"]) ? parsed["@graph"] : [parsed];
+      if (items.some((item) => item["@type"] === "WebApplication")) hasWebApp = true;
+    }
+    assert.ok(hasWebApp, `expected WebApplication JSON-LD on ${path}`);
+  }
+});
+
+test("escHtml strictly escapes HTML special characters and hostile /token/<invalid> paths", async () => {
+  assert.equal(
+    __test.escHtml(`<script>"&'</script>`),
+    "&lt;script&gt;&quot;&amp;&#39;&lt;/script&gt;"
+  );
+  const res = await call(`/token/${encodeURIComponent('<img src=x onerror="alert(1)">')}`);
+  assert.equal(res.status, 404);
+  const html = await res.text();
+  assert.doesNotMatch(html, /<img src=x/);
+  assert.match(html, /&lt;img/);
+
+  const hostileRes = await call("/", {}, { ...ENV, PUBLIC_ORIGIN: 'https://swap.test/"><svg/onload=1>' });
+  assert.equal(hostileRes.status, 200);
+  const hostileHtml = await hostileRes.text();
+  assert.doesNotMatch(hostileHtml, /<svg\/onload=1>/);
+  assert.match(hostileHtml, /&quot;&gt;&lt;svg\/onload=1&gt;/);
+});
+
+test("GET and HEAD /favicon.ico return 200 SVG to prevent browser 404 errors", async () => {
+  const getRes = await call("/favicon.ico");
+  assert.equal(getRes.status, 200);
+  assert.match(getRes.headers.get("content-type"), /image\/svg\+xml/);
+  const svg = await getRes.text();
+  assert.match(svg, /^<svg /);
+
+  const headRes = await call("/favicon.ico", { method: "HEAD" });
+  assert.equal(headRes.status, 200);
+  assert.equal((await headRes.text()).length, 0);
+});

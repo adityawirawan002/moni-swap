@@ -12,7 +12,7 @@
  *   POST /tg/webhook            Cloudflare-native Telegram rug-check bot
  *   POST /mcp                   Remote Streamable HTTP MCP (JSON-RPC 2.0)
  *   GET  /.well-known/mcp.json  MCP discovery metadata
- *   GET  /robots.txt /sitemap.xml /favicon.svg /og.png /manifest.webmanifest
+ *   GET  /robots.txt /sitemap.xml /favicon.svg /favicon.ico /og.png /manifest.webmanifest
  */
 
 const VERSION = "1.0.0";
@@ -1520,7 +1520,7 @@ function renderPage(request, env, options = {}) {
   const seo = seoFor(out, origin);
   const replacements = [
     ["__MONI_CONFIG__", safe],
-    ["__ORIGIN__", origin],
+    ["__ORIGIN__", escHtml(origin)],
     ["__SEO_TITLE__", escHtml(seo.title)],
     ["__SEO_DESC__", escHtml(seo.description)],
     ["__SEO_CANONICAL__", escHtml(seo.canonical)],
@@ -2262,7 +2262,7 @@ export default {
         } catch {
           mint = "";
         }
-        if (!isPubkey(mint)) return tokenNotFound(tokenMatch[1]);
+        if (!isPubkey(mint)) return tokenNotFound(mint || tokenMatch[1]);
         const html = renderPage(request, env, { out: mint });
         return new Response(method === "HEAD" ? null : html, {
           headers: {
@@ -2348,8 +2348,8 @@ export default {
         });
       }
 
-      if (url.pathname === "/favicon.svg") {
-        return new Response(FAVICON_SVG, {
+      if (url.pathname === "/favicon.svg" || url.pathname === "/favicon.ico") {
+        return new Response(method === "HEAD" ? null : FAVICON_SVG, {
           headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=86400", ...SECURITY_HEADERS },
         });
       }
@@ -2423,6 +2423,7 @@ export const __test = {
   isPubkey,
   assess,
   curated: CURATED_TOKENS,
+  escHtml,
   tgCard,
   tgExtractMint,
   tgKeyboard,
