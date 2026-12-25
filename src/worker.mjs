@@ -10,6 +10,8 @@
  *   POST /api/execute           Jupiter Ultra execute proxy
  *   GET  /token/<mint>          token-specific SEO landing + pre-filled swap
  *   POST /tg/webhook            Cloudflare-native Telegram rug-check bot
+ *   POST /mcp                   Remote Streamable HTTP MCP (JSON-RPC 2.0)
+ *   GET  /.well-known/mcp.json  MCP discovery metadata
  *   GET  /robots.txt /sitemap.xml /favicon.svg /og.png /manifest.webmanifest
  */
 
@@ -86,6 +88,17 @@ const SECURITY_HEADERS = {
   "cross-origin-opener-policy": "same-origin",
 };
 
+const MCP_CORS_HEADERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, HEAD, POST, OPTIONS",
+  "access-control-allow-headers": "content-type, accept, mcp-session-id, mcp-protocol-version",
+};
+
+const CURATED_BY_SYMBOL = new Map([
+  ...CURATED_TOKENS.map((t) => [t.symbol.toUpperCase(), t]),
+  ["WSOL", CURATED_TOKENS[0]],
+]);
+
 const BLUE_CHIPS = new Map([
   [WSOL, { symbol: "SOL", mintNote: "Wrapped SOL has no mint authority.", freezeNote: "Wrapped SOL has no freeze authority." }],
   [USDC, { symbol: "USDC", mintNote: "Circle can mint new USDC as issuer policy.", freezeNote: "Circle can freeze regulated accounts; standard for USDC." }],
@@ -122,6 +135,68 @@ function b58decode(value) {
 
 function isPubkey(value) {
   return b58decode(value) !== null;
+}
+
+function resolveMintInput(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  if (isPubkey(s)) {
+    return { mint: s, curated: CURATED_BY_MINT.get(s) || null };
+  }
+  const bySym = CURATED_BY_SYMBOL.get(s.toUpperCase());
+  if (bySym) return { mint: bySym.mint, curated: bySym };
+  return null;
+}
+
+function uiToAtomic(amountUi, decimals) {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18) return null;
+  if (amountUi === null || amountUi === undefined || amountUi === "") return null;
+  let str = typeof amountUi === "number" ? String(amountUi) : String(amountUi).trim();
+  if (!str) return null;
+  if (/[eE]/.test(str)) {
+    const n = Number(str);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    str = n.toFixed(decimals);
+  }
+  if (!/^\d+(?:\.\d+)?$/.test(str)) return null;
+  const [whole, frac = ""] = str.split(".");
+  const paddedFrac = frac.slice(0, decimals).padEnd(decimals, "0");
+  const combined = `${whole}${paddedFrac}`.replace(/^0+/, "") || "0";
+  let atomic;
+  try {
+    atomic = BigInt(combined);
+  } catch {
+    return null;
+  }
+  if (atomic <= 0n || atomic > 10n ** 18n) return null;
+  return atomic.toString();
+}
+
+function atomicToUi(atomicRaw, decimals) {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 18) return null;
+  const s = String(atomicRaw || "").trim();
+  if (!/^\d+$/.test(s)) return null;
+  if (decimals === 0) return s;
+  const padded = s.padStart(decimals + 1, "0");
+  const whole = padded.slice(0, padded.length - decimals);
+  const frac = padded.slice(padded.length - decimals).replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole;
+}
+
+async function resolveDecimals(mint, cfg) {
+  const curated = CURATED_BY_MINT.get(mint);
+  if (curated && Number.isInteger(curated.decimals)) return curated.decimals;
+  const cached = cacheGet(`${cfg.rpc}|${mint}`);
+  if (cached && cached.mint && Number.isInteger(cached.mint.decimals)) {
+    return cached.mint.decimals;
+  }
+  try {
+    const info = await readMint(mint, cfg);
+    if (info && info.isMint && Number.isInteger(info.decimals)) return info.decimals;
+  } catch {
+    /* fall through */
+  }
+  return null;
 }
 
 function bytesToB64(bytes) {
@@ -718,17 +793,31 @@ async function handleQuote(url, request, cfg) {
     }
   }
 
+  const result = await executeQuoteOrder({
+    inputMint,
+    outputMint,
+    amount: amount.toString(),
+    taker: taker || null,
+    slippageBps,
+  }, cfg);
+  if (!result.ok) {
+    return fail(result.status, result.code, result.message, result.extra || {});
+  }
+  return json(result.payload);
+}
+
+async function executeQuoteOrder({ inputMint, outputMint, amount, taker = null, slippageBps = null }, cfg) {
   const started = Date.now();
   try {
     await waitForOrderSlot(cfg);
   } catch (error) {
-    return fail(429, "quote_busy", error.message, { retryAfter: "5" });
+    return { ok: false, status: 429, code: "quote_busy", message: error.message, extra: { retryAfter: "5" } };
   }
 
   const referralConfigured = Boolean(cfg.referralAccount);
   let upstream = await jupFetch(
     cfg,
-    orderUrl(cfg, inputMint, outputMint, amount.toString(), taker, slippageBps, referralConfigured)
+    orderUrl(cfg, inputMint, outputMint, String(amount), taker, slippageBps, referralConfigured)
   );
   let referralApplied = referralConfigured;
   let fallbackReason = null;
@@ -743,32 +832,39 @@ async function handleQuote(url, request, cfg) {
     const firstError = upstream.data.error;
     upstream = await jupFetch(
       cfg,
-      orderUrl(cfg, inputMint, outputMint, amount.toString(), taker, slippageBps, false)
+      orderUrl(cfg, inputMint, outputMint, String(amount), taker, slippageBps, false)
     );
     referralApplied = false;
     fallbackReason = "referral_account_not_initialized";
     if (upstream.ok) {
       fallbackReason = "referral_account_not_initialized";
     } else {
-      return fail(502, "upstream_error", upstream.data && upstream.data.error ? upstream.data.error : `Jupiter returned HTTP ${upstream.status}`, {
-        upstreamStatus: upstream.status,
-        referral: { configured: true, applied: false, firstError },
-      });
+      return {
+        ok: false,
+        status: 502,
+        code: "upstream_error",
+        message: upstream.data && upstream.data.error ? upstream.data.error : `Jupiter returned HTTP ${upstream.status}`,
+        extra: {
+          upstreamStatus: upstream.status,
+          referral: { configured: true, applied: false, firstError },
+        },
+      };
     }
   }
 
   if (!upstream.ok) {
-    return fail(
-      upstream.status === 429 ? 429 : 502,
-      upstream.status === 429 ? "upstream_rate_limited" : "upstream_error",
-      (upstream.data && upstream.data.error) || `Jupiter returned HTTP ${upstream.status}`,
-      { upstreamStatus: upstream.status, retryAfter: upstream.retryAfter || undefined }
-    );
+    return {
+      ok: false,
+      status: upstream.status === 429 ? 429 : 502,
+      code: upstream.status === 429 ? "upstream_rate_limited" : "upstream_error",
+      message: (upstream.data && upstream.data.error) || `Jupiter returned HTTP ${upstream.status}`,
+      extra: { upstreamStatus: upstream.status, retryAfter: upstream.retryAfter || undefined },
+    };
   }
 
   const data = upstream.data;
   if (!data || typeof data !== "object") {
-    return fail(502, "upstream_invalid", "Jupiter returned a non-JSON order response.");
+    return { ok: false, status: 502, code: "upstream_invalid", message: "Jupiter returned a non-JSON order response." };
   }
 
   // A referral account can exist while the fee ATA for Jupiter's chosen feeMint
@@ -784,22 +880,25 @@ async function handleQuote(url, request, cfg) {
     fallbackReason = "referral_fee_not_applied";
   }
 
-  return json({
-    ...data,
-    moni: {
-      referral: {
-        configured: referralConfigured,
-        applied: referralApplied,
-        feeBps: REFERRAL_FEE_BPS,
-        netBps: 40,
-        fallbackReason,
+  return {
+    ok: true,
+    payload: {
+      ...data,
+      moni: {
+        referral: {
+          configured: referralConfigured,
+          applied: referralApplied,
+          feeBps: REFERRAL_FEE_BPS,
+          netBps: 40,
+          fallbackReason,
+        },
+        latencyMs: Date.now() - started,
+        upstreamStatus: upstream.status,
+        version: VERSION,
+        orderError: typeof data.error === "string" ? data.error : null,
       },
-      latencyMs: Date.now() - started,
-      upstreamStatus: upstream.status,
-      version: VERSION,
-      orderError: typeof data.error === "string" ? data.error : null,
     },
-  });
+  };
 }
 
 async function handleExecute(request, cfg) {
@@ -1400,6 +1499,577 @@ function tokenNotFound(raw) {
 }
 
 /* ------------------------------------------------------------------ */
+/* MCP (JSON-RPC 2.0, Streamable HTTP)                                 */
+/* ------------------------------------------------------------------ */
+
+const MCP_SERVER_ID = "io.github.adityawirawan002/solana-rug-swap";
+const MCP_NPM_PACKAGE = "@moni73/solana-rug-swap-mcp";
+const MCP_REGISTRY_URL =
+  "https://registry.modelcontextprotocol.io/v0.1/servers/io.github.adityawirawan002%2Fsolana-rug-swap/versions/latest";
+
+const MCP_TOOLS = [
+  {
+    name: "solana_rug_check",
+    description:
+      "Live on-chain Solana RPC + DexScreener Rug Shield check for any SPL token mint (or curated symbol like SOL, USDC, BONK, WIF, JUP). Inspects mint authority, freeze authority, Token-2022 permanent delegate / transfer fee, liquidity, 24h volume, FDV, pair age, 24h buy/sell balance, and returns verdict (SAFE / CAUTION / HIGH_RISK) plus 0-100 score.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      required: ["mint"],
+      properties: {
+        mint: {
+          type: "string",
+          description: "Solana SPL token mint address (base58) or curated symbol (e.g. SOL, USDC, BONK, WIF, JUP).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "solana_swap_quote",
+    description:
+      "Live Jupiter Ultra V2 swap quote and unsigned transaction builder with transparent 0.50% (50 bps gross / 40 bps net) non-custodial referral routing. Supply either atomic `amount` or human-readable `amountUi`, plus optional `taker` Solana pubkey to receive an unsigned base64 `transaction` and `requestId` ready for local wallet signing and POST /api/execute.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      required: ["inputMint", "outputMint"],
+      properties: {
+        inputMint: {
+          type: "string",
+          description: "Input SPL mint address (base58) or curated symbol (e.g. SOL, USDC).",
+        },
+        outputMint: {
+          type: "string",
+          description: "Output SPL mint address (base58) or curated symbol (e.g. USDC, JUP, BONK).",
+        },
+        amount: {
+          type: "string",
+          description: "Input amount in atomic integer units (e.g. '100000000' for 0.1 SOL). Provide either amount or amountUi.",
+        },
+        amountUi: {
+          type: "number",
+          exclusiveMinimum: 0,
+          description: "Human-readable input token amount (e.g. 0.1 for 0.1 SOL or 50 for 50 USDC). Provide either amountUi or amount.",
+        },
+        taker: {
+          type: "string",
+          description: "Optional Solana wallet public key. When provided, returns an unsigned base64 transaction and requestId for local signing.",
+        },
+        slippageBps: {
+          type: "integer",
+          minimum: 0,
+          maximum: 10000,
+          description: "Optional slippage tolerance in basis points (0-10000).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "solana_safe_swap_plan",
+    description:
+      "Atomic pre-trade Rug Shield audit on outputMint + Jupiter Ultra V2 swap quote in one call. Automatically flags HIGH_RISK / DANGER tokens before signing and returns an unsigned base64 transaction when `taker` is supplied.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      required: ["inputMint", "outputMint", "amountUi"],
+      properties: {
+        inputMint: {
+          type: "string",
+          description: "Input SPL mint address (base58) or curated symbol (e.g. SOL, USDC).",
+        },
+        outputMint: {
+          type: "string",
+          description: "Output SPL mint address (base58) or curated symbol to audit and quote.",
+        },
+        amountUi: {
+          type: "number",
+          exclusiveMinimum: 0,
+          description: "Human-readable input token amount (e.g. 0.25 for 0.25 SOL).",
+        },
+        taker: {
+          type: "string",
+          description: "Optional Solana wallet public key to build an unsigned base64 transaction + requestId.",
+        },
+        slippageBps: {
+          type: "integer",
+          minimum: 0,
+          maximum: 10000,
+          description: "Optional slippage tolerance in basis points (0-10000).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "solana_popular_tokens",
+    description:
+      "Return verified Solana SPL token mints (SOL, USDC, USDT, JUP, BONK, WIF, PYTH, JTO, RAY, POPCAT and more) together with live swap.monis.dpdns.org referral fee and service health status.",
+    annotations: {
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description: "Optional case-insensitive symbol, name, or mint substring filter.",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 50,
+          description: "Optional maximum number of curated tokens to return (default all 25).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+];
+
+function mcpOk(id, result) {
+  return { jsonrpc: "2.0", id: id === undefined ? null : id, result };
+}
+
+function mcpErr(id, code, message, data) {
+  const error = { code, message };
+  if (data !== undefined) error.data = data;
+  return { jsonrpc: "2.0", id: id === undefined ? null : id, error };
+}
+
+function mcpToolResult(payload, isError = false) {
+  return {
+    content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+    structuredContent: payload,
+    isError: Boolean(isError),
+  };
+}
+
+function summarizeRoutePlan(routePlan) {
+  if (!Array.isArray(routePlan)) return [];
+  return routePlan.map((hop) => {
+    const info = (hop && hop.swapInfo) || {};
+    return {
+      label: info.label || null,
+      ammKey: info.ammKey || null,
+      percent: hop && hop.percent !== undefined ? hop.percent : null,
+      inputMint: info.inputMint || null,
+      outputMint: info.outputMint || null,
+      inAmount: info.inAmount || null,
+      outAmount: info.outAmount || null,
+    };
+  });
+}
+
+function formatMcpQuote(payload, { inputMint, outputMint, inDecimals, outDecimals, taker, origin, cfg }) {
+  const inAmount = payload.inAmount ? String(payload.inAmount) : null;
+  const outAmount = payload.outAmount ? String(payload.outAmount) : null;
+  const inAmountUi = inAmount && Number.isInteger(inDecimals) ? atomicToUi(inAmount, inDecimals) : null;
+  const outAmountUi = outAmount && Number.isInteger(outDecimals) ? atomicToUi(outAmount, outDecimals) : null;
+  const ref = (payload.moni && payload.moni.referral) || {};
+  const terminalParams = new URLSearchParams({ in: inputMint });
+  if (inAmountUi) terminalParams.set("amount", inAmountUi);
+  return {
+    ok: true,
+    nonCustodial: true,
+    inputMint,
+    outputMint,
+    inAmount,
+    outAmount,
+    inAmountUi,
+    outAmountUi,
+    otherAmountThreshold: payload.otherAmountThreshold ? String(payload.otherAmountThreshold) : null,
+    priceImpactPct: payload.priceImpactPct !== undefined ? payload.priceImpactPct : null,
+    slippageBps: payload.slippageBps !== undefined ? payload.slippageBps : null,
+    swapType: payload.swapType || null,
+    router: payload.router || null,
+    routePlan: summarizeRoutePlan(payload.routePlan),
+    requestId: payload.requestId || null,
+    transaction: payload.transaction || null,
+    readyToSign: Boolean(taker && payload.transaction && payload.requestId && !payload.error),
+    orderError: (payload.moni && payload.moni.orderError) || null,
+    feeDisclosure: {
+      feeBps: REFERRAL_FEE_BPS,
+      netBps: 40,
+      jupiterShareBps: 10,
+      feePct: "0.50%",
+      referralAccount: cfg.referralAccount || null,
+      referralConfigured: Boolean(ref.configured),
+      referralApplied: Boolean(ref.applied),
+      fallbackReason: ref.fallbackReason || null,
+      disclosure:
+        "100% non-custodial Jupiter Ultra V2 swap. Transparent 0.50% referral fee (50 bps gross: 40 bps moni-swap + 10 bps Jupiter) embedded in the quote. Sign the returned unsigned base64 transaction locally with your wallet and submit to POST /api/execute.",
+    },
+    executeEndpoint: `${origin}/api/execute`,
+    swapTerminalUrl: `${origin}/token/${outputMint}?${terminalParams.toString()}`,
+    moni: payload.moni || null,
+  };
+}
+
+function buildRiskGate(safety) {
+  const highRiskFlags = Array.isArray(safety.flags)
+    ? safety.flags.filter((f) => f && f.level === "high").map((f) => `${f.label}: ${f.value}`)
+    : [];
+  const cautionFlags = Array.isArray(safety.flags)
+    ? safety.flags.filter((f) => f && f.level === "caution").map((f) => `${f.label}: ${f.value}`)
+    : [];
+  const verdictNorm = String(safety.verdict || "").toUpperCase().replace(/\s+/g, "_");
+  const isDanger = verdictNorm === "HIGH_RISK" || (Number.isFinite(safety.score) && safety.score < 50);
+  const isCaution = !isDanger && verdictNorm === "CAUTION";
+  return {
+    riskStatus: isDanger ? "DANGER" : isCaution ? "CAUTION" : "SAFE",
+    verdict: safety.verdict,
+    score: safety.score,
+    safeToSign: !isDanger,
+    recommendation: isDanger
+      ? "DO_NOT_SIGN_WITHOUT_MANUAL_REVIEW"
+      : isCaution
+      ? "REVIEW_CAUTION_FLAGS_BEFORE_SIGNING"
+      : "PROCEED_WITH_STANDARD_SLIPPAGE_CHECK",
+    warning: isDanger
+      ? `DANGER: Output token failed Rug Shield (${safety.verdict}, score ${safety.score}/100). Flags: ${highRiskFlags.join("; ") || "high-risk indicators detected"}. Do not sign without manual verification.`
+      : isCaution
+      ? `CAUTION: Output token has ${cautionFlags.length} caution flag(s) (score ${safety.score}/100): ${cautionFlags.join("; ")}.`
+      : null,
+    highRiskFlags,
+    cautionFlags,
+  };
+}
+
+async function resolveQuoteParamsFromMcp(args, cfg, { requireAmountUi = false } = {}) {
+  const inRes = resolveMintInput(args.inputMint);
+  if (!inRes) return { err: "inputMint must be a valid Solana mint address or curated symbol (e.g. SOL, USDC)." };
+  const outRes = resolveMintInput(args.outputMint);
+  if (!outRes) return { err: "outputMint must be a valid Solana mint address or curated symbol (e.g. USDC, BONK)." };
+  if (inRes.mint === outRes.mint) return { err: "inputMint and outputMint must differ." };
+
+  let taker = null;
+  if (args.taker !== undefined && args.taker !== null && String(args.taker).trim() !== "") {
+    taker = String(args.taker).trim();
+    if (!isPubkey(taker)) return { err: "taker must be a valid Solana public key." };
+  }
+
+  let slippageBps = null;
+  if (args.slippageBps !== undefined && args.slippageBps !== null) {
+    const raw = String(args.slippageBps).trim();
+    if (!/^\d{1,5}$/.test(raw) || Number(raw) > 10000) {
+      return { err: "slippageBps must be an integer between 0 and 10000." };
+    }
+    slippageBps = Number(raw);
+  }
+
+  let amountStr = null;
+  let inDecimals = inRes.curated ? inRes.curated.decimals : null;
+  const outDecimals = outRes.curated ? outRes.curated.decimals : null;
+
+  if (!requireAmountUi && args.amount !== undefined && args.amount !== null && String(args.amount).trim() !== "") {
+    const raw = String(args.amount).trim();
+    if (!/^\d{1,18}$/.test(raw)) {
+      return { err: "amount must be a positive integer string in atomic units (no decimals)." };
+    }
+    const big = BigInt(raw);
+    if (big <= 0n || big > 10n ** 18n) {
+      return { err: "amount must be between 1 and 10^18 atomic units." };
+    }
+    amountStr = big.toString();
+  } else if (args.amountUi !== undefined && args.amountUi !== null && String(args.amountUi).trim() !== "") {
+    if (inDecimals === null) {
+      inDecimals = await resolveDecimals(inRes.mint, cfg);
+    }
+    if (!Number.isInteger(inDecimals)) {
+      return { err: "Could not resolve decimals for inputMint. Pass atomic integer `amount` instead." };
+    }
+    amountStr = uiToAtomic(args.amountUi, inDecimals);
+    if (!amountStr) {
+      return { err: "amountUi must be a positive finite number within 1..10^18 atomic units." };
+    }
+  } else {
+    return {
+      err: requireAmountUi
+        ? "amountUi is required and must be a positive number."
+        : "Provide either `amount` (atomic integer units) or `amountUi` (human-readable units).",
+    };
+  }
+
+  return {
+    inputMint: inRes.mint,
+    outputMint: outRes.mint,
+    amountStr,
+    inDecimals,
+    outDecimals,
+    taker,
+    slippageBps,
+  };
+}
+
+async function mcpHandle(message, request, env, cfg) {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return mcpErr(null, -32600, "Invalid Request");
+  }
+  const { id, method, params = {} } = message;
+  if (typeof method !== "string") {
+    return mcpErr(id ?? null, -32600, "Invalid Request: method must be a string.");
+  }
+
+  if (method === "notifications/initialized" || method === "notifications/cancelled") {
+    return null;
+  }
+
+  if (method === "initialize") {
+    return mcpOk(id ?? null, {
+      protocolVersion: "2025-03-26",
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: "solana-rug-swap", version: VERSION },
+      instructions:
+        "Moni Swap provides live Solana Rug-Shield token safety audits (solana_rug_check), Jupiter Ultra V2 quotes & unsigned swap transactions with transparent 0.50% referral routing (solana_swap_quote), atomic safety+quote planning (solana_safe_swap_plan), and verified Solana token metadata + live status (solana_popular_tokens). All swaps are 100% non-custodial.",
+    });
+  }
+
+  if (method === "ping") return mcpOk(id ?? null, {});
+  if (method === "tools/list") return mcpOk(id ?? null, { tools: MCP_TOOLS });
+
+  if (method === "tools/call") {
+    const name = params && typeof params.name === "string" ? params.name : "";
+    const args = params && params.arguments && typeof params.arguments === "object" ? params.arguments : {};
+    const origin = originFrom(request, env);
+
+    if (name === "solana_rug_check") {
+      if (!allowIp(request, cfg, "safety", 60, 60000)) {
+        return mcpOk(id ?? null, mcpToolResult({ ok: false, code: "rate_limited", error: "Too many safety checks. Try again in a minute." }, true));
+      }
+      const resolved = resolveMintInput(args.mint);
+      if (!resolved) {
+        return mcpErr(id ?? null, -32602, "mint must be a valid Solana SPL mint address or curated symbol.");
+      }
+      const payload = await safetyFor(resolved.mint, cfg);
+      return mcpOk(
+        id ?? null,
+        mcpToolResult({
+          ok: true,
+          ...payload,
+          swapTerminalUrl: `${origin}/token/${resolved.mint}`,
+        })
+      );
+    }
+
+    if (name === "solana_swap_quote") {
+      if (!allowIp(request, cfg, "quote", 30, 60000)) {
+        return mcpOk(id ?? null, mcpToolResult({ ok: false, code: "rate_limited", error: "Too many quote requests. Try again in a minute." }, true));
+      }
+      const parsed = await resolveQuoteParamsFromMcp(args, cfg, { requireAmountUi: false });
+      if (parsed.err) return mcpErr(id ?? null, -32602, parsed.err);
+
+      const res = await executeQuoteOrder(
+        {
+          inputMint: parsed.inputMint,
+          outputMint: parsed.outputMint,
+          amount: parsed.amountStr,
+          taker: parsed.taker,
+          slippageBps: parsed.slippageBps,
+        },
+        cfg
+      );
+      if (!res.ok) {
+        return mcpOk(
+          id ?? null,
+          mcpToolResult({ ok: false, code: res.code, error: res.message, ...(res.extra || {}) }, true)
+        );
+      }
+      const outDecimals = parsed.outDecimals ?? (await resolveDecimals(parsed.outputMint, cfg));
+      return mcpOk(
+        id ?? null,
+        mcpToolResult(
+          formatMcpQuote(res.payload, {
+            inputMint: parsed.inputMint,
+            outputMint: parsed.outputMint,
+            inDecimals: parsed.inDecimals,
+            outDecimals,
+            taker: parsed.taker,
+            origin,
+            cfg,
+          })
+        )
+      );
+    }
+
+    if (name === "solana_safe_swap_plan") {
+      if (!allowIp(request, cfg, "quote", 30, 60000)) {
+        return mcpOk(id ?? null, mcpToolResult({ ok: false, code: "rate_limited", error: "Too many quote requests. Try again in a minute." }, true));
+      }
+      const parsed = await resolveQuoteParamsFromMcp(args, cfg, { requireAmountUi: true });
+      if (parsed.err) return mcpErr(id ?? null, -32602, parsed.err);
+
+      const [safety, quoteRes] = await Promise.all([
+        safetyFor(parsed.outputMint, cfg),
+        executeQuoteOrder(
+          {
+            inputMint: parsed.inputMint,
+            outputMint: parsed.outputMint,
+            amount: parsed.amountStr,
+            taker: parsed.taker,
+            slippageBps: parsed.slippageBps,
+          },
+          cfg
+        ),
+      ]);
+
+      const riskGate = buildRiskGate(safety);
+      const outDecimals =
+        parsed.outDecimals ??
+        (safety && safety.mint && Number.isInteger(safety.mint.decimals) ? safety.mint.decimals : null);
+      const quote = quoteRes.ok
+        ? formatMcpQuote(quoteRes.payload, {
+            inputMint: parsed.inputMint,
+            outputMint: parsed.outputMint,
+            inDecimals: parsed.inDecimals,
+            outDecimals,
+            taker: parsed.taker,
+            origin,
+            cfg,
+          })
+        : null;
+      const quoteError = quoteRes.ok ? null : { code: quoteRes.code, error: quoteRes.message, ...(quoteRes.extra || {}) };
+
+      return mcpOk(
+        id ?? null,
+        mcpToolResult({
+          ok: true,
+          nonCustodial: true,
+          riskGate,
+          rugCheck: safety,
+          quote,
+          quoteError,
+          feeDisclosure: {
+            feeBps: REFERRAL_FEE_BPS,
+            netBps: 40,
+            jupiterShareBps: 10,
+            feePct: "0.50%",
+            referralAccount: cfg.referralAccount || null,
+            referralApplied: Boolean(quote && quote.feeDisclosure && quote.feeDisclosure.referralApplied),
+            disclosure:
+              "100% non-custodial Jupiter Ultra V2 swap with pre-trade Rug Shield audit. Transparent 0.50% referral fee (50 bps gross: 40 bps moni-swap + 10 bps Jupiter).",
+          },
+          executeEndpoint: `${origin}/api/execute`,
+          swapTerminalUrl:
+            (quote && quote.swapTerminalUrl) || `${origin}/token/${parsed.outputMint}?in=${parsed.inputMint}`,
+        })
+      );
+    }
+
+    if (name === "solana_popular_tokens") {
+      const q = args.query ? String(args.query).trim().toLowerCase() : "";
+      const limitRaw = args.limit !== undefined && args.limit !== null ? Number(args.limit) : CURATED_TOKENS.length;
+      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(CURATED_TOKENS.length, Math.floor(limitRaw))) : CURATED_TOKENS.length;
+      const filtered = q
+        ? CURATED_TOKENS.filter(
+            (t) =>
+              t.symbol.toLowerCase().includes(q) ||
+              t.name.toLowerCase().includes(q) ||
+              t.mint.toLowerCase().includes(q)
+          )
+        : CURATED_TOKENS;
+      const tokens = filtered.slice(0, limit).map((t) => ({
+        symbol: t.symbol,
+        name: t.name,
+        mint: t.mint,
+        decimals: t.decimals,
+        terminalUrl: `${origin}/token/${t.mint}`,
+      }));
+      return mcpOk(
+        id ?? null,
+        mcpToolResult({
+          ok: true,
+          count: tokens.length,
+          totalCurated: CURATED_TOKENS.length,
+          tokens,
+          service: {
+            name: "moni-swap",
+            mcpServer: MCP_SERVER_ID,
+            npmPackage: MCP_NPM_PACKAGE,
+            version: VERSION,
+            origin,
+            mcpEndpoint: `${origin}/mcp`,
+            healthEndpoint: `${origin}/api/health`,
+            executeEndpoint: `${origin}/api/execute`,
+            now: new Date().toISOString(),
+          },
+          referral: {
+            configured: Boolean(cfg.referralAccount),
+            account: cfg.referralAccount || null,
+            feeBps: REFERRAL_FEE_BPS,
+            netBps: 40,
+            feePct: "0.50%",
+            program: PROGRAM_ID,
+            project: ULTRA_PROJECT,
+            nonCustodial: true,
+          },
+          upstream: {
+            jupiter: cfg.jupBase,
+            rpc: cfg.rpc.replace(/^https?:\/\//, "").replace(/\/.*$/, ""),
+            dexscreener: cfg.dsBase.replace(/^https?:\/\//, "").replace(/\/.*$/, ""),
+          },
+        })
+      );
+    }
+
+    return mcpErr(id ?? null, -32602, `Unknown tool: ${name}`);
+  }
+
+  return mcpErr(id ?? null, -32601, `Method not found: ${method}`);
+}
+
+async function handleMcp(request, env, cfg) {
+  let raw;
+  try {
+    raw = await request.text();
+  } catch {
+    return json(mcpErr(null, -32700, "Parse error"), 400, MCP_CORS_HEADERS);
+  }
+  if (!raw || raw.length > 65536) {
+    return json(mcpErr(null, -32700, "Parse error: empty or oversized JSON-RPC body."), 400, MCP_CORS_HEADERS);
+  }
+  let body;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return json(mcpErr(null, -32700, "Parse error"), 400, MCP_CORS_HEADERS);
+  }
+  if (Array.isArray(body)) {
+    if (!body.length || body.length > 20) {
+      return json(mcpErr(null, -32600, "Invalid Request: batch must contain 1-20 messages."), 400, MCP_CORS_HEADERS);
+    }
+    const results = (await Promise.all(body.map((msg) => mcpHandle(msg, request, env, cfg)))).filter((r) => r !== null);
+    if (!results.length) {
+      return new Response(null, { status: 202, headers: { ...SECURITY_HEADERS, ...MCP_CORS_HEADERS } });
+    }
+    return json(results, 200, MCP_CORS_HEADERS);
+  }
+  const result = await mcpHandle(body, request, env, cfg);
+  if (result === null) {
+    return new Response(null, { status: 202, headers: { ...SECURITY_HEADERS, ...MCP_CORS_HEADERS } });
+  }
+  return json(result, 200, MCP_CORS_HEADERS);
+}
+
+/* ------------------------------------------------------------------ */
 /* Router                                                              */
 /* ------------------------------------------------------------------ */
 
@@ -1414,6 +2084,7 @@ export default {
         status: 204,
         headers: {
           allow: "GET, HEAD, POST, OPTIONS",
+          ...MCP_CORS_HEADERS,
           ...SECURITY_HEADERS,
         },
       });
@@ -1481,6 +2152,21 @@ export default {
         return await handleTgWebhook(request, env);
       }
 
+      if (url.pathname === "/mcp") {
+        if (method !== "POST") {
+          return json(
+            {
+              error: "Use POST with JSON-RPC 2.0 for MCP Streamable HTTP.",
+              code: "method_not_allowed",
+              discovery: `${originFrom(request, env)}/.well-known/mcp.json`,
+            },
+            405,
+            { allow: "POST, OPTIONS", ...MCP_CORS_HEADERS }
+          );
+        }
+        return await handleMcp(request, env, cfg);
+      }
+
       const tokenMatch = url.pathname.match(/^\/token\/([^/]+)\/?$/);
       if (tokenMatch) {
         if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
@@ -1516,25 +2202,45 @@ export default {
       }
       if (url.pathname === "/llms.txt") {
         return new Response(
-          `# Moni Swap — Rug-Safe Solana Instant Swap\n> Non-custodial Solana SPL instant swap terminal with pre-trade mint/freeze safety audit via Jupiter Ultra.\n\n- Website: ${originFrom(request, env)}/\n- Multi-Chain Swap & Bridge MCP (59 chains, 0.25%): https://route.monis.dpdns.org/mcp (npx -y moni-agentroute-mcp, org.dpdns.monis/agentroute)\n- Dual-Chain x402 Quant & Token Safety MCP: https://x402.monis.dpdns.org/mcp (npx -y solquant-402-mcp, org.dpdns.monis/solquant-402)\n- A2A Agent Cards: https://route.monis.dpdns.org/.well-known/agent-card.json · https://x402.monis.dpdns.org/.well-known/agent-card.json\n`,
+          `# Moni Swap — Rug-Safe Solana Instant Swap\n> Non-custodial Solana SPL instant swap terminal with pre-trade mint/freeze safety audit via Jupiter Ultra (0.50% transparent referral fee).\n\n- Website: ${originFrom(request, env)}/\n- Remote MCP (Streamable HTTP): POST ${originFrom(request, env)}/mcp (discovery: ${originFrom(request, env)}/.well-known/mcp.json)\n- Local Stdio MCP & CLI: npx -y ${MCP_NPM_PACKAGE} (${MCP_SERVER_ID})\n- MCP Tools: solana_rug_check, solana_swap_quote, solana_safe_swap_plan, solana_popular_tokens\n- Multi-Chain Swap & Bridge MCP (59 chains, 0.25%): https://route.monis.dpdns.org/mcp (npx -y moni-agentroute-mcp, org.dpdns.monis/agentroute)\n- Dual-Chain x402 Quant & Token Safety MCP: https://x402.monis.dpdns.org/mcp (npx -y solquant-402-mcp, org.dpdns.monis/solquant-402)\n`,
           {
             headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=300", ...SECURITY_HEADERS },
           },
         );
       }
       if (url.pathname === "/.well-known/mcp.json") {
+        const origin = originFrom(request, env);
         return new Response(
           JSON.stringify({
-            name: "moni-swap",
-            description: "Rug-Safe Solana Instant Swap + Jupiter Ultra referral terminal; multi-chain EVM/Solana MCP routing via org.dpdns.monis/agentroute",
-            url: originFrom(request, env),
+            name: MCP_SERVER_ID,
+            title: "Moni Swap — Solana Rug-Shield & Jupiter Ultra Swap MCP",
+            description:
+              "Non-custodial Solana SPL Rug-Shield token safety audit + Jupiter Ultra V2 swap quote & unsigned transaction builder (transparent 0.50% referral fee).",
+            version: VERSION,
+            transport: "streamable-http",
+            protocolVersion: "2025-03-26",
+            endpoint: `${origin}/mcp`,
+            url: origin,
+            auth: "none",
+            tools: MCP_TOOLS.map((t) => t.name),
+            npmPackage: MCP_NPM_PACKAGE,
+            registry: MCP_REGISTRY_URL,
+            referral: {
+              configured: Boolean(cfg.referralAccount),
+              account: cfg.referralAccount || null,
+              feeBps: REFERRAL_FEE_BPS,
+              netBps: 40,
+              feePct: "0.50%",
+              nonCustodial: true,
+            },
+            remotes: [{ type: "streamable-http", url: `${origin}/mcp` }],
             relatedMcpServers: [
               { name: "org.dpdns.monis/agentroute", url: "https://route.monis.dpdns.org/mcp" },
               { name: "org.dpdns.monis/solquant-402", url: "https://x402.monis.dpdns.org/mcp" },
             ],
           }),
           {
-            headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=3600", "access-control-allow-origin": "*", ...SECURITY_HEADERS },
+            headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=3600", ...MCP_CORS_HEADERS, ...SECURITY_HEADERS },
           },
         );
       }
