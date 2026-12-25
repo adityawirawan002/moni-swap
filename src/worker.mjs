@@ -2335,6 +2335,13 @@ export default {
           headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400", ...SECURITY_HEADERS },
         });
       }
+      if (url.pathname === "/a94e7c3f8b214d609e5f1a3c7d82b4e6.txt") {
+        if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
+        return new Response(method === "HEAD" ? null : "a94e7c3f8b214d609e5f1a3c7d82b4e6", {
+          status: 200,
+          headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400", ...SECURITY_HEADERS },
+        });
+      }
 
       if (url.pathname === "/sitemap.xml") {
         return new Response(sitemap(originFrom(request, env)), {
