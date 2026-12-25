@@ -662,12 +662,25 @@ function assess(mintAddress, mint, market, sources) {
       add("ok", "liquidity", "Liquidity", usd(liquidity), `Deepest pair on ${market.dex || "DexScreener"}.`);
     }
 
+    const deepBluePool = verifiedBlue && liquidity !== null && liquidity >= 50000;
     if (market.ageHours === null) {
-      add("caution", "pair_age", "Pair age", "Unknown", "No pair creation date is available.");
+      if (deepBluePool) {
+        add("info", "pair_age", "Pair age", "Established", "Established Solana blue-chip asset across multiple DEX pools.");
+      } else {
+        add("caution", "pair_age", "Pair age", "Unknown", "No pair creation date is available.");
+      }
     } else if (market.ageHours < 24) {
-      add("high", "new_pair", "Pair age", `${market.ageHours.toFixed(1)}h`, "Under 24 hours old: extremely young for a live market.");
+      if (deepBluePool) {
+        add("info", "pair_age", "Pair age", `${market.ageHours.toFixed(1)}h`, "Recently launched deep pool for an established Solana blue-chip asset.");
+      } else {
+        add("high", "new_pair", "Pair age", `${market.ageHours.toFixed(1)}h`, "Under 24 hours old: extremely young for a live market.");
+      }
     } else if (market.ageHours < 168) {
-      add("caution", "young_pair", "Pair age", `${(market.ageHours / 24).toFixed(1)}d`, "Under 7 days old: still in the high-attrition window.");
+      if (deepBluePool) {
+        add("info", "pair_age", "Pair age", `${(market.ageHours / 24).toFixed(1)}d`, "Recently launched deep pool for an established Solana blue-chip asset.");
+      } else {
+        add("caution", "young_pair", "Pair age", `${(market.ageHours / 24).toFixed(1)}d`, "Under 7 days old: still in the high-attrition window.");
+      }
     } else {
       add("ok", "pair_age", "Pair age", `${(market.ageHours / 24).toFixed(1)}d`, "Past the first-week washout window.");
     }

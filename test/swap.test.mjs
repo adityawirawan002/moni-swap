@@ -277,7 +277,7 @@ test("safety: verified blue chips (USDC, WSOL, mSOL, jitoSOL) stay SAFE 100/100 
         priceUsd: "1.00",
         liquidity: { usd: 2_200_000 },
         fdv: 3_800_000_000,
-        pairCreatedAt: Date.now() - 1000 * 60 * 60 * 24 * 400,
+        pairCreatedAt: Date.now() - 1000 * 60 * 60 * 4,
         txns: { h24: { buys: 180, sells: 560 } },
       },
     ],
