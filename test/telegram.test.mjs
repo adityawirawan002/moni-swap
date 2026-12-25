@@ -253,10 +253,28 @@ test("a bare mint pasted in a group is detected and checked", async () => {
     message: { message_id: 3, chat: { id: -100456, type: "group" }, text: `is this safe? ${JUP} thanks` },
   });
   assert.equal(res.status, 200);
-  const [message] = sentMessages(calls);
+  // Immediate duplicate paste of the same mint in the same group is deduplicated (anti-spam).
+  const dup = await tgCall("/tg/webhook", {
+    update_id: 30,
+    message: { message_id: 30, chat: { id: -100456, type: "group" }, text: `again ${JUP}` },
+  });
+  assert.equal(dup.status, 200);
+  // System/Token program IDs pasted in a group are ignored to prevent noise.
+  const noise = await tgCall("/tg/webhook", {
+    update_id: 31,
+    message: { message_id: 31, chat: { id: -100456, type: "group" }, text: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" },
+  });
+  assert.equal(noise.status, 200);
+  const msgs = sentMessages(calls);
+  assert.equal(msgs.length, 1);
+  const [message] = msgs;
   assert.ok(message);
+  assert.equal(message.reply_to_message_id, 3);
   assert.match(message.text, /JUP — ✅ SAFE/);
+  assert.match(message.text, /Price <b>\$0\.900000<\/b>/);
   assert.equal(message.reply_markup.inline_keyboard[0][0].url, `https://swap.monis.dpdns.org/token/${JUP}`);
+  assert.equal(message.reply_markup.inline_keyboard[1][0].url, `https://dexscreener.com/solana/${JUP}`);
+  assert.match(message.reply_markup.inline_keyboard[1][1].url, /startgroup=true$/);
 });
 
 test("a risky mint maps to HIGH RISK with the same swap button", async () => {

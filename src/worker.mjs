@@ -938,10 +938,54 @@ function tgVerdictBadge(verdict) {
   return "🚨 HIGH RISK";
 }
 
-function tgKeyboard(origin, mint) {
+const TG_GROUP_COOLDOWN_MS = 60_000;
+const tgGroupCooldown = new Map();
+const TG_GROUP_NOISE_PROGRAMS = new Set([
+  "11111111111111111111111111111111",
+  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+  "ComputeBudget111111111111111111111111111111",
+]);
+
+function tgBotUsername(env) {
+  const configured = env && env.TG_BOT_USERNAME;
+  const value = configured ? String(configured).trim().replace(/^@+/, "") : "";
+  return value || "freshbot37123_bot";
+}
+
+function tgGroupShouldSkip(chatId, mint, now = Date.now()) {
+  if (TG_GROUP_NOISE_PROGRAMS.has(mint)) return true;
+  const key = `${chatId}:${mint}`;
+  const last = tgGroupCooldown.get(key);
+  if (last && now - last < TG_GROUP_COOLDOWN_MS) return true;
+  if (tgGroupCooldown.size > 512) {
+    for (const [k, ts] of tgGroupCooldown.entries()) {
+      if (now - ts >= TG_GROUP_COOLDOWN_MS) tgGroupCooldown.delete(k);
+    }
+  }
+  tgGroupCooldown.set(key, now);
+  return false;
+}
+
+function tgFmtPrice(priceUsd) {
+  const n = Number(priceUsd);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (n >= 1000) return `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  if (n >= 1) return `$${n.toFixed(4)}`;
+  if (n >= 0.0001) return `$${n.toFixed(6)}`;
+  return `$${n.toExponential(2)}`;
+}
+
+function tgKeyboard(origin, mint, env = null) {
+  const botUser = tgBotUsername(env);
   return {
     inline_keyboard: [
       [{ text: "Swap Safely on moni-swap (0.5% transparent fee)", url: `${origin}/token/${mint}` }],
+      [
+        { text: "📊 DexScreener", url: `https://dexscreener.com/solana/${mint}` },
+        { text: "➕ Add RugShield to Group", url: `https://t.me/${botUser}?startgroup=true` },
+      ],
     ],
   };
 }
@@ -960,15 +1004,33 @@ function tgToolsKeyboard(env, chatType = "private", { includeSolanaSwap = false 
   if (includeSolanaSwap) {
     rows.push([{ text: "Open Solana Safety Swap Terminal", url: tgOrigin(env) }]);
   }
+  rows.push([{ text: "➕ Add RugShield to Group", url: `https://t.me/${tgBotUsername(env)}?startgroup=true` }]);
   return { inline_keyboard: rows };
 }
 
 function tgCard(payload, origin) {
   const mint = payload.mint.address;
   const symbol = tgSymbol(payload);
+  const mkt = payload && payload.market;
+  const priceBits = [];
+  if (mkt) {
+    const p = tgFmtPrice(mkt.priceUsd);
+    if (p) priceBits.push(`Price <b>${escHtml(p)}</b>`);
+    if (Number.isFinite(Number(mkt.priceChange24h))) {
+      const chg = Number(mkt.priceChange24h);
+      priceBits.push(`24h <b>${chg >= 0 ? "+" : ""}${chg.toFixed(1)}%</b>`);
+    }
+    if (Number.isFinite(Number(mkt.fdv)) && Number(mkt.fdv) > 0) {
+      priceBits.push(`FDV <b>${escHtml(usd(mkt.fdv))}</b>`);
+    }
+    if (Number.isFinite(Number(mkt.volume24h)) && Number(mkt.volume24h) > 0) {
+      priceBits.push(`Vol <b>${escHtml(usd(mkt.volume24h))}</b>`);
+    }
+  }
   const lines = [
     `<b>🛡 ${escHtml(symbol)} — ${tgVerdictBadge(payload.verdict)}</b> · <b>${payload.score}/100</b>`,
     `<code>${escHtml(mint)}</code>`,
+    ...(priceBits.length ? [priceBits.join(" · ")] : []),
     `Mint authority: <b>${escHtml(tgFlagValue(payload, ["mint_authority"]))}</b>`,
     `Freeze authority: <b>${escHtml(tgFlagValue(payload, ["freeze_authority"]))}</b>`,
     `Liquidity: <b>${escHtml(tgFlagValue(payload, ["liquidity", "thin_liquidity", "low_liquidity", "no_market"]))}</b>`,
@@ -1036,10 +1098,12 @@ async function tgSendMessage(env, chatId, text, extra = {}) {
   });
 }
 
-async function tgSendCard(env, chatId, mint) {
+async function tgSendCard(env, chatId, mint, replyToMessageId = null) {
   const payload = await safetyFor(mint, cfgFrom(env));
   const origin = tgOrigin(env);
-  return tgSendMessage(env, chatId, tgCard(payload, origin), { reply_markup: tgKeyboard(origin, mint) });
+  const extra = { reply_markup: tgKeyboard(origin, mint, env) };
+  if (replyToMessageId) extra.reply_to_message_id = replyToMessageId;
+  return tgSendMessage(env, chatId, tgCard(payload, origin), extra);
 }
 
 async function handleTgMessage(env, message) {
@@ -1085,7 +1149,9 @@ async function handleTgMessage(env, message) {
 
   const mint = tgExtractMint(text);
   if (mint) {
-    await tgSendCard(env, chatId, mint);
+    const isGroup = chat.type === "group" || chat.type === "supergroup";
+    if (isGroup && tgGroupShouldSkip(chatId, mint)) return;
+    await tgSendCard(env, chatId, mint, isGroup ? message.message_id : null);
     return;
   }
   // Unknown chatter in a group is ignored; a private DM gets the short guide.
@@ -1123,7 +1189,7 @@ async function handleTgInlineQuery(env, query) {
           parse_mode: "HTML",
           disable_web_page_preview: true,
         },
-        reply_markup: tgKeyboard(origin, mint),
+        reply_markup: tgKeyboard(origin, mint, env),
       },
     ],
     cache_time: 30,
@@ -1440,6 +1506,38 @@ export default {
           headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600", ...SECURITY_HEADERS },
         });
       }
+      if (url.pathname === "/.well-known/security.txt" || url.pathname === "/security.txt") {
+        return new Response(
+          `Contact: https://github.com/adityawirawan002/moni-swap/security/advisories/new\nCanonical: ${originFrom(request, env)}/.well-known/security.txt\nExpires: 2027-12-31T23:59:59.000Z\nPreferred-Languages: en\n`,
+          {
+            headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400", ...SECURITY_HEADERS },
+          },
+        );
+      }
+      if (url.pathname === "/llms.txt") {
+        return new Response(
+          `# Moni Swap — Rug-Safe Solana Instant Swap\n> Non-custodial Solana SPL instant swap terminal with pre-trade mint/freeze safety audit via Jupiter Ultra.\n\n- Website: ${originFrom(request, env)}/\n- Multi-Chain Swap & Bridge MCP (59 chains, 0.25%): https://route.monis.dpdns.org/mcp (npx -y moni-agentroute-mcp, org.dpdns.monis/agentroute)\n- Dual-Chain x402 Quant & Token Safety MCP: https://x402.monis.dpdns.org/mcp (npx -y solquant-402-mcp, org.dpdns.monis/solquant-402)\n- A2A Agent Cards: https://route.monis.dpdns.org/.well-known/agent-card.json · https://x402.monis.dpdns.org/.well-known/agent-card.json\n`,
+          {
+            headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=300", ...SECURITY_HEADERS },
+          },
+        );
+      }
+      if (url.pathname === "/.well-known/mcp.json") {
+        return new Response(
+          JSON.stringify({
+            name: "moni-swap",
+            description: "Rug-Safe Solana Instant Swap + Jupiter Ultra referral terminal; multi-chain EVM/Solana MCP routing via org.dpdns.monis/agentroute",
+            url: originFrom(request, env),
+            relatedMcpServers: [
+              { name: "org.dpdns.monis/agentroute", url: "https://route.monis.dpdns.org/mcp" },
+              { name: "org.dpdns.monis/solquant-402", url: "https://x402.monis.dpdns.org/mcp" },
+            ],
+          }),
+          {
+            headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=3600", "access-control-allow-origin": "*", ...SECURITY_HEADERS },
+          },
+        );
+      }
       if (url.pathname === "/e4c9a17b3f5248d0a6e18c4b9d20f73a.txt") {
         return new Response("e4c9a17b3f5248d0a6e18c4b9d20f73a", {
           headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=86400", ...SECURITY_HEADERS },
@@ -1522,6 +1620,7 @@ export const __test = {
   reset() {
     safetyCache.clear();
     ipBuckets.clear();
+    tgGroupCooldown.clear();
     orderGate.last = 0;
   },
   b58decode,
