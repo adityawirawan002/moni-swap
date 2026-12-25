@@ -263,7 +263,12 @@ test("GET / and /token/<mint> include companion tools links, OpenGraph, canonica
     assert.match(html, /<meta property="og:title" content="/);
     assert.match(html, /<meta property="og:description" content="/);
     assert.match(html, /<meta property="og:url" content="https:\/\/swap\.test\//);
-    assert.match(html, /<meta property="og:image" content="https:\/\/swap\.test\/og\.png">/);
+    const expectedOg = path === "/" ? "https://swap.test/og/default.svg" : `https://swap.test/og${path}.svg`;
+    assert.match(html, new RegExp(`<meta property="og:image" content="${expectedOg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}">`));
+    assert.match(html, /<meta property="og:image:width" content="1200">/);
+    assert.match(html, /<meta property="og:image:height" content="630">/);
+    assert.match(html, /<meta name="twitter:card" content="summary_large_image">/);
+    assert.match(html, new RegExp(`<meta name="twitter:image" content="${expectedOg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}">`));
 
     assert.match(html, /https:\/\/adityawirawan002\.github\.io\/solana-rug-swap-mcp\//);
     assert.match(html, /npx @moni73\/solana-rug-swap-mcp/);
@@ -329,4 +334,72 @@ test("GET and HEAD /a94e7c3f8b214d609e5f1a3c7d82b4e6.txt return IndexNow verific
   assert.equal(headRes.status, 200);
   assert.equal(headRes.headers.get("content-type"), "text/plain; charset=utf-8");
   assert.equal((await headRes.text()).length, 0);
+});
+
+test("GET and HEAD /og/default.svg return 1200x630 branded SVG with strict CSP and cache headers", async () => {
+  const res = await call("/og/default.svg");
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "image/svg+xml; charset=utf-8");
+  assert.equal(res.headers.get("cache-control"), "public, max-age=300");
+  assert.equal(res.headers.get("content-security-policy"), "default-src 'none'");
+  const svg = await res.text();
+  assert.match(svg, /<svg[^>]+width="1200"[^>]+height="630"[^>]+viewBox="0 0 1200 630"/);
+  assert.match(svg, /Swap Solana Tokens/);
+  assert.match(svg, /Without Stepping on a /);
+  assert.match(svg, /Live Mint\/Freeze &amp; Liquidity Shield · Jupiter Ultra V2/);
+  assert.match(svg, /swap\.monis\.dpdns\.org/);
+
+  const head = await call("/og/default.svg", { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("content-type"), "image/svg+xml; charset=utf-8");
+  assert.equal(head.headers.get("content-security-policy"), "default-src 'none'");
+  assert.equal((await head.text()).length, 0);
+});
+
+test("GET and HEAD /og/token/<mint>.svg render blue-chip, curated, uncurated, and XSS-safe cards", async () => {
+  // 1) Curated Blue-Chip token (JUP)
+  const jupRes = await call(`/og/token/${JUP}.svg`);
+  assert.equal(jupRes.status, 200);
+  assert.equal(jupRes.headers.get("content-type"), "image/svg+xml; charset=utf-8");
+  assert.equal(jupRes.headers.get("cache-control"), "public, max-age=300");
+  assert.equal(jupRes.headers.get("content-security-policy"), "default-src 'none'");
+  const jupSvg = await jupRes.text();
+  assert.match(jupSvg, /width="1200" height="630" viewBox="0 0 1200 630"/);
+  assert.match(jupSvg, />JUP</);
+  assert.match(jupSvg, />Jupiter</);
+  assert.match(jupSvg, /JUPyiw…NsDvCN/);
+  assert.match(jupSvg, /BLUE-CHIP VERIFIED SHIELD/);
+  assert.match(jupSvg, /Pre-Swap Mint, Freeze &amp; Liquidity Verification · Jupiter Ultra V2/);
+  assert.match(jupSvg, new RegExp(`swap\\.monis\\.dpdns\\.org/token/${JUP}`));
+
+  const jupHead = await call(`/og/token/${JUP}.svg`, { method: "HEAD" });
+  assert.equal(jupHead.status, 200);
+  assert.equal(jupHead.headers.get("content-type"), "image/svg+xml; charset=utf-8");
+  assert.equal((await jupHead.text()).length, 0);
+
+  // 2) Curated non-blue-chip token (PNUT)
+  const pnutRes = await call(`/og/token/${PNUT}.svg`);
+  assert.equal(pnutRes.status, 200);
+  const pnutSvg = await pnutRes.text();
+  assert.match(pnutSvg, />PNUT</);
+  assert.match(pnutSvg, />Peanut the Squirrel</);
+  assert.match(pnutSvg, /LIVE RUG-CHECK SHIELD/);
+  assert.doesNotMatch(pnutSvg, /BLUE-CHIP VERIFIED SHIELD/);
+
+  // 3) Uncurated valid pubkey fallback
+  const custom = "AWLoj1kvKdq5BGWVa4BVhUyyp7RUpwYDBS6sfUdHa8DA";
+  const customRes = await call(`/og/token/${custom}.svg`);
+  assert.equal(customRes.status, 200);
+  const customSvg = await customRes.text();
+  assert.match(customSvg, /AWLoj1…dHa8DA/);
+  assert.match(customSvg, /Custom Solana SPL Token/);
+  assert.match(customSvg, /LIVE RUG-CHECK SHIELD/);
+
+  // 4) Hostile XSS mint path is strictly escaped
+  const xssRes = await call(`/og/token/${encodeURIComponent('<script>alert(1)</script>')}.svg`);
+  assert.equal(xssRes.status, 200);
+  assert.equal(xssRes.headers.get("content-security-policy"), "default-src 'none'");
+  const xssSvg = await xssRes.text();
+  assert.doesNotMatch(xssSvg, /<script>/i);
+  assert.match(xssSvg, /&lt;script/);
 });

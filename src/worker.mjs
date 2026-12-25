@@ -13,6 +13,7 @@
  *   POST /mcp                   Remote Streamable HTTP MCP (JSON-RPC 2.0)
  *   GET  /.well-known/mcp.json  MCP discovery metadata
  *   GET  /robots.txt /sitemap.xml /favicon.svg /favicon.ico /og.png /manifest.webmanifest
+ *   GET  /og/default.svg /og/token/<mint>.svg  dynamic 1200x630 SVG OpenGraph cards
  */
 
 const VERSION = "1.0.0";
@@ -113,6 +114,15 @@ const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
+  "cross-origin-opener-policy": "same-origin",
+};
+
+const OG_SVG_HEADERS = {
+  "content-type": "image/svg+xml; charset=utf-8",
+  "cache-control": "public, max-age=300",
+  "content-security-policy": "default-src 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
   "cross-origin-opener-policy": "same-origin",
 };
 
@@ -1462,6 +1472,7 @@ function seoFor(mint, origin) {
       ogTitle: "Rug-Safe Solana Swap – check the token before you sign",
       ogDescription:
         "Live mint authority, freeze authority, liquidity, pair age and order-flow checks. Instant Jupiter Ultra quotes. 0.50% transparent fee. Non-custodial.",
+      ogImage: `${origin}/og/default.svg`,
       extraJsonLd: "",
     };
   }
@@ -1541,8 +1552,188 @@ function seoFor(mint, origin) {
     canonical,
     ogTitle,
     ogDescription,
+    ogImage: `${origin}/og/token/${mint}.svg`,
     extraJsonLd: `<script type="application/ld+json">${JSON.stringify(graph).replace(/</g, "\\u003c").replace(/>/g, "\\u003e")}</script>`,
   };
+}
+
+function shortMintLabel(raw) {
+  const cleaned = String(raw || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 44);
+  if (!cleaned) return "SPL";
+  if (cleaned.length <= 14) return cleaned;
+  return `${cleaned.slice(0, 6)}…${cleaned.slice(-6)}`;
+}
+
+function renderOgDefaultSvg() {
+  const headline1 = escHtml("Swap Solana Tokens");
+  const headline2Prefix = escHtml("Without Stepping on a ");
+  const headline2Accent = escHtml("Rug");
+  const subhead = escHtml("Live Mint/Freeze & Liquidity Shield · Jupiter Ultra V2");
+  const domain = escHtml("swap.monis.dpdns.org");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="MoniSwap Rug-Shield Solana Swap">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07080a"/>
+      <stop offset="60%" stop-color="#0b0f14"/>
+      <stop offset="100%" stop-color="#0f1512"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="84%" cy="16%" r="52%">
+      <stop offset="0%" stop-color="#c9f26d" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#c9f26d" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#1b222c" stroke-width="1" opacity="0.55"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <rect x="36" y="36" width="1128" height="558" rx="22" fill="#0c1015" fill-opacity="0.9" stroke="#222c38" stroke-width="1.5"/>
+
+  <!-- Header bar -->
+  <g transform="translate(76, 72)">
+    <rect width="54" height="54" rx="14" fill="#10161d" stroke="#293645" stroke-width="1.5"/>
+    <path d="M27 10 41 15.5v10.2c0 8.6-5.8 15-14 18.5-8.2-3.5-14-9.9-14-18.5V15.5Z" fill="none" stroke="#c9f26d" stroke-width="2.6"/>
+    <path d="m19.5 27.8 5.1 5.1 10.4-11.2" fill="none" stroke="#c9f26d" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="72" y="25" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="26" font-weight="700" letter-spacing="-0.02em">MoniSwap</text>
+    <text x="72" y="47" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" letter-spacing="0.08em">RUG-SHIELD SOLANA TERMINAL</text>
+  </g>
+  <g transform="translate(866, 80)">
+    <rect width="258" height="38" rx="19" fill="#131c14" stroke="#c9f26d" stroke-opacity="0.55" stroke-width="1.5"/>
+    <circle cx="22" cy="19" r="5" fill="#c9f26d"/>
+    <text x="38" y="24" fill="#c9f26d" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" font-weight="600" letter-spacing="0.06em">JUPITER ULTRA V2</text>
+  </g>
+
+  <!-- Hero -->
+  <text x="76" y="226" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="60" font-weight="800" letter-spacing="-0.03em">${headline1}</text>
+  <text x="76" y="298" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="60" font-weight="800" letter-spacing="-0.03em">${headline2Prefix}<tspan fill="#c9f26d">${headline2Accent}</tspan></text>
+  <text x="76" y="352" fill="#9fb0c3" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="25" font-weight="500">${subhead}</text>
+
+  <!-- Metric cards -->
+  <g transform="translate(76, 396)">
+    <rect width="330" height="106" rx="14" fill="#10151d" stroke="#222d3a" stroke-width="1.5"/>
+    <text x="22" y="34" fill="#c9f26d" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" font-weight="600" letter-spacing="0.1em">AUTHORITY AUDIT</text>
+    <text x="22" y="66" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="21" font-weight="700">Mint &amp; Freeze Shield</text>
+    <text x="22" y="90" fill="#8b9aab" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="14">Live Solana RPC &amp; Token-2022 checks</text>
+  </g>
+  <g transform="translate(435, 396)">
+    <rect width="330" height="106" rx="14" fill="#10151d" stroke="#222d3a" stroke-width="1.5"/>
+    <text x="22" y="34" fill="#69e6b4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" font-weight="600" letter-spacing="0.1em">MARKET TELEMETRY</text>
+    <text x="22" y="66" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="21" font-weight="700">Liquidity &amp; Order Flow</text>
+    <text x="22" y="90" fill="#8b9aab" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="14">Pool depth, pair age &amp; 24h buy/sell skew</text>
+  </g>
+  <g transform="translate(794, 396)">
+    <rect width="330" height="106" rx="14" fill="#10151d" stroke="#222d3a" stroke-width="1.5"/>
+    <text x="22" y="34" fill="#8fb4ff" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" font-weight="600" letter-spacing="0.1em">EXECUTION</text>
+    <text x="22" y="66" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="21" font-weight="700">Non-Custodial · 0.50%</text>
+    <text x="22" y="90" fill="#8b9aab" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="14">Sign in your own wallet · Zero KYC</text>
+  </g>
+
+  <!-- Footer -->
+  <line x1="76" y1="532" x2="1124" y2="532" stroke="#1e2733" stroke-width="1"/>
+  <text x="76" y="566" fill="#c9f26d" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="20" font-weight="600">${domain}</text>
+  <text x="1124" y="566" text-anchor="end" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="15" letter-spacing="0.08em">SAFE · CAUTION · HIGH RISK</text>
+</svg>`;
+}
+
+function renderOgTokenSvg(rawMint) {
+  const cleaned = String(rawMint || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 44);
+  const validPubkey = isPubkey(cleaned);
+  const curated = validPubkey ? CURATED_BY_MINT.get(cleaned) : null;
+  const isBlueChip = validPubkey && BLUE_CHIPS.has(cleaned);
+  const shortMint = shortMintLabel(cleaned);
+
+  const symbolText = curated ? curated.symbol : (validPubkey ? shortMint : "SPL");
+  const nameText = curated ? curated.name : (validPubkey ? "Custom Solana SPL Token" : "Solana SPL Token");
+  const badgeLabel = isBlueChip ? "BLUE-CHIP VERIFIED SHIELD" : "LIVE RUG-CHECK SHIELD";
+  const badgeAccent = isBlueChip ? "#c9f26d" : "#f2b45c";
+  const badgeBg = isBlueChip ? "#131e14" : "#21190e";
+  const subtitle = "Pre-Swap Mint, Freeze & Liquidity Verification · Jupiter Ultra V2";
+  const footerUrl = cleaned ? `swap.monis.dpdns.org/token/${cleaned}` : "swap.monis.dpdns.org";
+  const footerUrlDisplay = footerUrl.length > 74 ? `${footerUrl.slice(0, 71)}…` : footerUrl;
+
+  const symbolSize = symbolText.length > 10 ? 52 : 68;
+  const safeSymbol = escHtml(symbolText);
+  const safeName = escHtml(nameText);
+  const safeShortMint = escHtml(shortMint);
+  const safeBadge = escHtml(badgeLabel);
+  const safeSubtitle = escHtml(subtitle);
+  const safeFooterUrl = escHtml(footerUrlDisplay);
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="${safeSymbol} Rug Check &amp; Swap — MoniSwap">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07080a"/>
+      <stop offset="58%" stop-color="#0b1016"/>
+      <stop offset="100%" stop-color="#0e1412"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="82%" cy="18%" r="50%">
+      <stop offset="0%" stop-color="${badgeAccent}" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="${badgeAccent}" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#1b222c" stroke-width="1" opacity="0.55"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <rect x="36" y="36" width="1128" height="558" rx="22" fill="#0c1015" fill-opacity="0.92" stroke="#222c38" stroke-width="1.5"/>
+
+  <!-- Header bar -->
+  <g transform="translate(76, 72)">
+    <rect width="52" height="52" rx="13" fill="#10161d" stroke="#293645" stroke-width="1.5"/>
+    <path d="M26 9.5 39.5 14.8v9.9c0 8.4-5.6 14.7-13.5 18.1-7.9-3.4-13.5-9.7-13.5-18.1v-9.9Z" fill="none" stroke="#c9f26d" stroke-width="2.5"/>
+    <path d="m18.8 26.8 4.9 4.9 10-10.8" fill="none" stroke="#c9f26d" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="68" y="24" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="25" font-weight="700" letter-spacing="-0.02em">MoniSwap</text>
+    <text x="68" y="45" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="13" letter-spacing="0.08em">SOLANA RUG-CHECK &amp; SWAP</text>
+  </g>
+
+  <!-- Shield Badge -->
+  <g transform="translate(778, 78)">
+    <rect width="346" height="40" rx="20" fill="${badgeBg}" stroke="${badgeAccent}" stroke-opacity="0.7" stroke-width="1.5"/>
+    <circle cx="24" cy="20" r="5.5" fill="${badgeAccent}"/>
+    <text x="42" y="25" fill="${badgeAccent}" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" font-weight="700" letter-spacing="0.07em">${safeBadge}</text>
+  </g>
+
+  <!-- Token Identity -->
+  <text x="76" y="230" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="${symbolSize}" font-weight="800" letter-spacing="-0.03em">${safeSymbol}</text>
+  <text x="76" y="282" fill="#b7c6d8" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="30" font-weight="600">${safeName}</text>
+
+  <!-- Shortened Mint Pill -->
+  <g transform="translate(76, 304)">
+    <rect width="356" height="40" rx="10" fill="#111821" stroke="#273444" stroke-width="1.2"/>
+    <text x="16" y="25" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" font-weight="600">MINT</text>
+    <text x="74" y="25" fill="#c9f26d" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="16" font-weight="600">${safeShortMint}</text>
+  </g>
+
+  <!-- Subtitle -->
+  <text x="76" y="388" fill="#9fb0c3" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="23" font-weight="500">${safeSubtitle}</text>
+
+  <!-- Verification Strip -->
+  <g transform="translate(76, 418)">
+    <rect width="330" height="84" rx="12" fill="#10151d" stroke="#222d3a" stroke-width="1.3"/>
+    <text x="20" y="32" fill="#c9f26d" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="600" letter-spacing="0.09em">01 · MINT AUTHORITY</text>
+    <text x="20" y="61" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="18" font-weight="600">Live On-Chain Check</text>
+  </g>
+  <g transform="translate(435, 418)">
+    <rect width="330" height="84" rx="12" fill="#10151d" stroke="#222d3a" stroke-width="1.3"/>
+    <text x="20" y="32" fill="#69e6b4" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="600" letter-spacing="0.09em">02 · FREEZE &amp; TOKEN-2022</text>
+    <text x="20" y="61" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="18" font-weight="600">Honeypot &amp; Extension Scan</text>
+  </g>
+  <g transform="translate(794, 418)">
+    <rect width="330" height="84" rx="12" fill="#10151d" stroke="#222d3a" stroke-width="1.3"/>
+    <text x="20" y="32" fill="#8fb4ff" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="12.5" font-weight="600" letter-spacing="0.09em">03 · POOL &amp; ROUTING</text>
+    <text x="20" y="61" fill="#e8eef6" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,Helvetica,Arial,sans-serif" font-size="18" font-weight="600">Liquidity · Jupiter Ultra V2</text>
+  </g>
+
+  <!-- Footer -->
+  <line x1="76" y1="532" x2="1124" y2="532" stroke="#1e2733" stroke-width="1"/>
+  <text x="76" y="566" fill="#c9f26d" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="17" font-weight="600">${safeFooterUrl}</text>
+  <text x="1124" y="566" text-anchor="end" fill="#8b9aab" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14" letter-spacing="0.06em">NON-CUSTODIAL · 0.50% FEE</text>
+</svg>`;
 }
 
 function quickCheckLinks(activeMint = "") {
@@ -1600,6 +1791,7 @@ function renderPage(request, env, options = {}) {
     ["__SEO_CANONICAL__", escHtml(seo.canonical)],
     ["__SEO_OG_TITLE__", escHtml(seo.ogTitle)],
     ["__SEO_OG_DESC__", escHtml(seo.ogDescription)],
+    ["__SEO_OG_IMAGE__", escHtml(seo.ogImage)],
     ["<!--__SEO_JSONLD__-->", seo.extraJsonLd],
     ["__QUICK_LINKS__", quickCheckLinks(out)],
     ["__POPULAR_LINKS__", popularLinks(out)],
@@ -2468,6 +2660,29 @@ export default {
         if (!bytes || bytes.length < 100) return fail(503, "og_unavailable", "OG image was not embedded in this build.");
         return new Response(method === "HEAD" ? null : bytes, {
           headers: { "content-type": "image/png", "cache-control": "public, max-age=86400", ...SECURITY_HEADERS },
+        });
+      }
+
+      if (url.pathname === "/og/default.svg") {
+        if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
+        return new Response(method === "HEAD" ? null : renderOgDefaultSvg(), {
+          status: 200,
+          headers: OG_SVG_HEADERS,
+        });
+      }
+
+      const ogTokenMatch = url.pathname.match(/^\/og\/token\/([^/]+)\.svg$/);
+      if (ogTokenMatch) {
+        if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
+        let rawMint = "";
+        try {
+          rawMint = decodeURIComponent(ogTokenMatch[1]);
+        } catch {
+          rawMint = ogTokenMatch[1];
+        }
+        return new Response(method === "HEAD" ? null : renderOgTokenSvg(rawMint), {
+          status: 200,
+          headers: OG_SVG_HEADERS,
         });
       }
 

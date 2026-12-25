@@ -39,6 +39,7 @@ for (const placeholder of [
   "__SEO_CANONICAL__",
   "__SEO_OG_TITLE__",
   "__SEO_OG_DESC__",
+  "__SEO_OG_IMAGE__",
   "__SEO_JSONLD__",
   "__QUICK_LINKS__",
   "__POPULAR_LINKS__",

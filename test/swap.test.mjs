@@ -124,7 +124,7 @@ test("GET / renders the swap terminal with SEO, fee disclosure and no external s
   assert.match(html, /Live mint-authority and liquidity checks before you sign/);
   assert.match(html, /application\/ld\+json/);
   assert.match(html, /"referralConfigured":true/);
-  assert.match(html, /https:\/\/swap\.test\/og\.png/);
+  assert.match(html, /https:\/\/swap\.test\/og\/default\.svg/);
   assert.doesNotMatch(html, /<script\s+src=/i);
   assert.doesNotMatch(html, /__MONI_CONFIG__/);
 });
