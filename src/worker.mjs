@@ -2387,6 +2387,17 @@ async function mcpHandle(message, request, env, cfg) {
   return mcpErr(id ?? null, -32601, `Method not found: ${method}`);
 }
 
+async function isRootJsonRpcPost(request) {
+  const ct = (request.headers.get("content-type") || "").toLowerCase();
+  if (ct.includes("application/json")) return true;
+  try {
+    const raw = (await request.clone().text()).trim();
+    return (raw.startsWith("{") || raw.startsWith("[")) && raw.includes('"jsonrpc"');
+  } catch {
+    return false;
+  }
+}
+
 async function handleMcp(request, env, cfg) {
   let raw;
   try {
@@ -2506,6 +2517,16 @@ export default {
       }
 
       if (url.pathname === "/mcp") {
+        if (method === "HEAD") {
+          return new Response(null, {
+            status: 200,
+            headers: {
+              "content-type": "application/json; charset=utf-8",
+              ...SECURITY_HEADERS,
+              ...MCP_CORS_HEADERS,
+            },
+          });
+        }
         if (method !== "POST") {
           return json(
             {
@@ -2514,7 +2535,7 @@ export default {
               discovery: `${originFrom(request, env)}/.well-known/mcp.json`,
             },
             405,
-            { allow: "POST, OPTIONS", ...MCP_CORS_HEADERS }
+            { allow: "POST, HEAD, OPTIONS", ...MCP_CORS_HEADERS }
           );
         }
         return await handleMcp(request, env, cfg);
@@ -2687,6 +2708,12 @@ export default {
       }
 
       if (url.pathname === "/" || url.pathname === "/index.html") {
+        if (method === "POST" && url.pathname === "/" && (await isRootJsonRpcPost(request))) {
+          return await handleMcp(request, env, cfg);
+        }
+        if (method !== "GET" && method !== "HEAD") {
+          return fail(405, "method_not_allowed", "Use GET for the dashboard or POST application/json for MCP JSON-RPC.");
+        }
         const html = renderPage(request, env);
         return new Response(method === "HEAD" ? null : html, {
           headers: {
