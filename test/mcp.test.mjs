@@ -153,15 +153,33 @@ test("GET /.well-known/mcp.json advertises Streamable HTTP endpoint, tools and r
   assert.equal(body.npmPackage, "@moni73/solana-rug-swap-mcp");
 });
 
-test("OPTIONS /mcp returns CORS preflight and GET /mcp returns 405", async () => {
+test("OPTIONS /mcp returns CORS preflight, GET /mcp returns 200 discovery, and PUT /mcp returns 405", async () => {
   const opt = await call("/mcp", { method: "OPTIONS" });
   assert.equal(opt.status, 204);
   assert.equal(opt.headers.get("access-control-allow-origin"), "*");
   assert.match(opt.headers.get("access-control-allow-headers"), /mcp-session-id/i);
 
   const get = await call("/mcp", { method: "GET" });
-  assert.equal(get.status, 405);
-  assert.match(get.headers.get("allow"), /POST/);
+  assert.equal(get.status, 200);
+  assert.equal(get.headers.get("access-control-allow-origin"), "*");
+  assert.match(get.headers.get("content-type"), /application\/json/i);
+  const meta = await get.json();
+  assert.equal(meta.ok, true);
+  assert.equal(meta.protocol, "mcp-jsonrpc-2.0");
+  assert.equal(meta.endpoint, "https://swap.monis.dpdns.org/mcp");
+  assert.equal(meta.method, "POST");
+  assert.equal(meta.serverInfo.name, "solana-rug-swap");
+  assert.equal(meta.toolsCount, 4);
+  assert.deepEqual(meta.tools, [
+    "solana_rug_check",
+    "solana_swap_quote",
+    "solana_safe_swap_plan",
+    "solana_popular_tokens",
+  ]);
+
+  const put = await call("/mcp", { method: "PUT" });
+  assert.equal(put.status, 405);
+  assert.match(put.headers.get("allow"), /POST/);
 });
 
 test("POST /mcp handles initialize, ping, notifications/initialized, and tools/list", async () => {
@@ -406,7 +424,7 @@ test("MCP tool solana_popular_tokens returns all verified mints and live referra
   assert.equal(filtered.tokens[0].symbol, "BONK");
 });
 
-test("POST / JSON-RPC routes to MCP and HEAD /mcp returns 200 while non-JSON POST / and GET /mcp stay 405", async () => {
+test("POST / JSON-RPC routes to MCP and HEAD/GET /mcp return 200 while non-JSON POST / and PUT /mcp stay 405", async () => {
   const initRes = await call("/", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -441,5 +459,50 @@ test("POST / JSON-RPC routes to MCP and HEAD /mcp returns 200 while non-JSON POS
   assert.equal(await headMcp.text(), "");
 
   const getMcp = await call("/mcp", { method: "GET" });
-  assert.equal(getMcp.status, 405);
+  assert.equal(getMcp.status, 200);
+  assert.equal(getMcp.headers.get("access-control-allow-origin"), "*");
+  const getBody = await getMcp.json();
+  assert.equal(getBody.ok, true);
+  assert.equal(getBody.serverInfo.name, initBody.result.serverInfo.name);
+  assert.equal(getBody.toolsCount, listBody.result.tools.length);
+
+  const putMcp = await call("/mcp", { method: "PUT" });
+  assert.equal(putMcp.status, 405);
+});
+
+test("GET/HEAD /.well-known/glama.json and /health alias return 200 JSON with CORS", async () => {
+  const glamaGet = await call("/.well-known/glama.json");
+  assert.equal(glamaGet.status, 200);
+  assert.equal(glamaGet.headers.get("access-control-allow-origin"), "*");
+  assert.match(glamaGet.headers.get("content-type"), /application\/json/i);
+  const glama = await glamaGet.json();
+  assert.equal(glama.$schema, "https://glama.ai/mcp/schemas/connector.json");
+  assert.deepEqual(glama.maintainers, ["adityawirawan002"]);
+
+  const glamaHead = await call("/.well-known/glama.json", { method: "HEAD" });
+  assert.equal(glamaHead.status, 200);
+  assert.equal(glamaHead.headers.get("access-control-allow-origin"), "*");
+  assert.equal(await glamaHead.text(), "");
+
+  const glamaPost = await call("/.well-known/glama.json", { method: "POST" });
+  assert.equal(glamaPost.status, 405);
+
+  const [apiHealthRes, healthRes, healthHead, healthPost] = await Promise.all([
+    call("/api/health"),
+    call("/health"),
+    call("/health", { method: "HEAD" }),
+    call("/health", { method: "POST" }),
+  ]);
+  assert.equal(healthRes.status, 200);
+  assert.equal(healthRes.headers.get("access-control-allow-origin"), "*");
+  const apiHealth = await apiHealthRes.json();
+  const health = await healthRes.json();
+  assert.equal(health.ok, true);
+  assert.equal(health.service, apiHealth.service);
+  assert.equal(health.version, apiHealth.version);
+  assert.deepEqual(health.referral, apiHealth.referral);
+  assert.equal(healthHead.status, 200);
+  assert.equal(healthHead.headers.get("access-control-allow-origin"), "*");
+  assert.equal(await healthHead.text(), "");
+  assert.equal(healthPost.status, 405);
 });

@@ -2556,7 +2556,7 @@ export default {
     const url = new URL(request.url);
     const cfg = cfgFrom(env);
     const method = request.method.toUpperCase();
-    const isPublicCorsRoute = url.pathname.startsWith("/api/") || url.pathname.startsWith("/.well-known/");
+    const isPublicCorsRoute = url.pathname.startsWith("/api/") || url.pathname.startsWith("/.well-known/") || url.pathname === "/health";
 
     if (method === "OPTIONS") {
       return new Response(null, {
@@ -2571,7 +2571,7 @@ export default {
 
     const dispatch = async () => {
       try {
-      if (url.pathname === "/api/health") {
+      if (url.pathname === "/api/health" || url.pathname === "/health") {
         if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
         const body = {
           ok: true,
@@ -2643,6 +2643,28 @@ export default {
             },
           });
         }
+        if (method === "GET") {
+          const origin = originFrom(request, env);
+          return json(
+            {
+              ok: true,
+              protocol: "mcp-jsonrpc-2.0",
+              protocolVersion: "2025-03-26",
+              transport: "streamable-http",
+              endpoint: `${origin}/mcp`,
+              method: "POST",
+              discovery: `${origin}/.well-known/mcp.json`,
+              serverInfo: { name: "solana-rug-swap", version: VERSION },
+              id: MCP_SERVER_ID,
+              auth: "none",
+              toolsCount: MCP_TOOLS.length,
+              tools: MCP_TOOLS.map((t) => t.name),
+              usage: `Send JSON-RPC 2.0 POST requests to ${origin}/mcp (initialize, tools/list, tools/call).`,
+            },
+            200,
+            { "cache-control": "public, max-age=300", ...MCP_CORS_HEADERS }
+          );
+        }
         if (method !== "POST") {
           return json(
             {
@@ -2651,7 +2673,7 @@ export default {
               discovery: `${originFrom(request, env)}/.well-known/mcp.json`,
             },
             405,
-            { allow: "POST, HEAD, OPTIONS", ...MCP_CORS_HEADERS }
+            { allow: "GET, POST, HEAD, OPTIONS", ...MCP_CORS_HEADERS }
           );
         }
         return await handleMcp(request, env, cfg);
@@ -2732,6 +2754,25 @@ export default {
           {
             headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=3600", ...MCP_CORS_HEADERS, ...SECURITY_HEADERS },
           },
+        );
+      }
+      if (url.pathname === "/.well-known/glama.json") {
+        if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
+        const glamaHeaders = {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "public, max-age=3600",
+          ...MCP_CORS_HEADERS,
+          ...SECURITY_HEADERS,
+        };
+        if (method === "HEAD") {
+          return new Response(null, { status: 200, headers: glamaHeaders });
+        }
+        return new Response(
+          JSON.stringify({
+            $schema: "https://glama.ai/mcp/schemas/connector.json",
+            maintainers: ["adityawirawan002"],
+          }),
+          { status: 200, headers: glamaHeaders },
         );
       }
       if (url.pathname === "/e4c9a17b3f5248d0a6e18c4b9d20f73a.txt") {
