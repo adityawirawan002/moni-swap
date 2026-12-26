@@ -506,3 +506,13 @@ test("HTML head advertises RSS 2.0 and JSON Feed 1.1 alternate links on home and
   assert.match(testOriginHtml, /<link rel="alternate" type="application\/rss\+xml"[^>]+href="https:\/\/swap\.test\/feed\.xml">/);
   assert.match(testOriginHtml, /<link rel="alternate" type="application\/feed\+json"[^>]+href="https:\/\/swap\.test\/feed\.json">/);
 });
+
+test("Wave 37A conversion UX: compact above-the-fold layout and Phantom Mobile deep link without innerHTML in walletMenu", async () => {
+  const res = await call("/");
+  assert.equal(res.status, 200);
+  assert.ok(res.headers.get("content-security-policy")?.includes("default-src 'self'"));
+  const html = await res.text();
+  assert.match(html, /phantom\.app\/ul\/browse\//);
+  assert.match(html, /Open in Phantom Mobile ↗/);
+  assert.doesNotMatch(html, /els\.walletMenu\.innerHTML\s*=/);
+});
