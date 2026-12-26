@@ -403,3 +403,106 @@ test("GET and HEAD /og/token/<mint>.svg render blue-chip, curated, uncurated, an
   assert.doesNotMatch(xssSvg, /<script>/i);
   assert.match(xssSvg, /&lt;script/);
 });
+
+test("GET and HEAD /feed.xml serve valid RSS 2.0 with all 50 curated tokens and strict XML escaping", async () => {
+  const prodEnv = { ...ENV, PUBLIC_ORIGIN: "https://swap.monis.dpdns.org" };
+  const res = await call("/feed.xml", {}, prodEnv);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "application/rss+xml; charset=utf-8");
+  assert.equal(res.headers.get("access-control-allow-origin"), "*");
+  assert.equal(res.headers.get("cache-control"), "public, max-age=300, s-maxage=300");
+  assert.match(res.headers.get("content-security-policy") || "", /default-src 'self'/);
+
+  const xml = await res.text();
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
+  assert.match(xml, /<rss version="2\.0" xmlns:atom="http:\/\/www\.w3\.org\/2005\/Atom">/);
+  assert.match(
+    xml,
+    /<atom:link href="https:\/\/swap\.monis\.dpdns\.org\/feed\.xml" rel="self" type="application\/rss\+xml"\/>/
+  );
+
+  const items = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
+  assert.equal(items.length, 50);
+  assert.equal(__test.curated.length, 50);
+  for (const token of __test.curated) {
+    assert.ok(xml.includes(`<link>https://swap.monis.dpdns.org/token/${token.mint}</link>`), `missing link for ${token.symbol}`);
+    assert.ok(xml.includes(token.mint), `missing mint ${token.mint}`);
+  }
+  assert.match(xml, /Non-custodial Jupiter Ultra V2/);
+  assert.match(xml, /Rug-Shield/);
+
+  const head = await call("/feed.xml", { method: "HEAD" }, prodEnv);
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("content-type"), "application/rss+xml; charset=utf-8");
+  assert.equal(head.headers.get("access-control-allow-origin"), "*");
+  assert.equal(head.headers.get("cache-control"), "public, max-age=300, s-maxage=300");
+  assert.equal((await head.text()).length, 0);
+
+  const post = await call("/feed.xml", { method: "POST" });
+  assert.equal(post.status, 405);
+
+  // Strict XML entity escaping for all 5 XML special chars: & < > " '
+  assert.equal(__test.escXml(`a&b<c>d"e'f`), "a&amp;b&lt;c&gt;d&quot;e&apos;f");
+  const hostileXml = __test.renderRssFeed("https://swap.monis.dpdns.org", [
+    { symbol: `X&<>"'`, name: `<script>alert('xss')</script>`, mint: JUP, decimals: 6 },
+  ]);
+  assert.doesNotMatch(hostileXml, /<script>/i);
+  assert.match(hostileXml, /X&amp;&lt;&gt;&quot;&apos;/);
+  assert.match(hostileXml, /&lt;script&gt;alert\(&apos;xss&apos;\)&lt;\/script&gt;/);
+});
+
+test("GET and HEAD /feed.json serve valid JSON Feed 1.1 with all 50 curated tokens", async () => {
+  const prodEnv = { ...ENV, PUBLIC_ORIGIN: "https://swap.monis.dpdns.org" };
+  const res = await call("/feed.json", {}, prodEnv);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "application/feed+json; charset=utf-8");
+  assert.equal(res.headers.get("access-control-allow-origin"), "*");
+  assert.equal(res.headers.get("cache-control"), "public, max-age=300, s-maxage=300");
+
+  const feed = await res.json();
+  assert.equal(feed.version, "https://jsonfeed.org/version/1.1");
+  assert.equal(feed.home_page_url, "https://swap.monis.dpdns.org/");
+  assert.equal(feed.feed_url, "https://swap.monis.dpdns.org/feed.json");
+  assert.equal(feed.items.length, 50);
+  for (let i = 0; i < __test.curated.length; i++) {
+    const token = __test.curated[i];
+    const item = feed.items[i];
+    assert.equal(item.url, `https://swap.monis.dpdns.org/token/${token.mint}`);
+    assert.equal(item.id, item.url);
+    assert.ok(item.title.includes(token.symbol));
+    assert.ok(item.title.includes(token.name));
+    assert.ok(item.summary.includes(token.mint));
+    assert.match(item.summary, /Non-custodial Jupiter Ultra V2/);
+  }
+
+  const head = await call("/feed.json", { method: "HEAD" }, prodEnv);
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("content-type"), "application/feed+json; charset=utf-8");
+  assert.equal(head.headers.get("access-control-allow-origin"), "*");
+  assert.equal(head.headers.get("cache-control"), "public, max-age=300, s-maxage=300");
+  assert.equal((await head.text()).length, 0);
+
+  const post = await call("/feed.json", { method: "POST" });
+  assert.equal(post.status, 405);
+});
+
+test("HTML head advertises RSS 2.0 and JSON Feed 1.1 alternate links on home and token pages", async () => {
+  const prodEnv = { ...ENV, PUBLIC_ORIGIN: "https://swap.monis.dpdns.org" };
+  for (const path of ["/", `/token/${JUP}`]) {
+    const res = await call(path, {}, prodEnv);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.match(
+      html,
+      /<link rel="alternate" type="application\/rss\+xml"[^>]+href="https:\/\/swap\.monis\.dpdns\.org\/feed\.xml">/
+    );
+    assert.match(
+      html,
+      /<link rel="alternate" type="application\/feed\+json"[^>]+href="https:\/\/swap\.monis\.dpdns\.org\/feed\.json">/
+    );
+  }
+  const testOriginRes = await call("/");
+  const testOriginHtml = await testOriginRes.text();
+  assert.match(testOriginHtml, /<link rel="alternate" type="application\/rss\+xml"[^>]+href="https:\/\/swap\.test\/feed\.xml">/);
+  assert.match(testOriginHtml, /<link rel="alternate" type="application\/feed\+json"[^>]+href="https:\/\/swap\.test\/feed\.json">/);
+});

@@ -14,6 +14,7 @@
  *   GET  /.well-known/mcp.json  MCP discovery metadata
  *   GET  /robots.txt /sitemap.xml /favicon.svg /favicon.ico /og.png /manifest.webmanifest
  *   GET  /og/default.svg /og/token/<mint>.svg  dynamic 1200x630 SVG OpenGraph cards
+ *   GET  /feed.xml /feed.json     RSS 2.0 & JSON Feed 1.1 of 50 curated verified Solana tokens
  */
 
 const VERSION = "1.0.0";
@@ -1112,6 +1113,16 @@ function escHtml(value) {
   return String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 }
 
+function escXml(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&apos;",
+  }[ch]));
+}
+
 function shortMint(mint, head = 4, tail = 4) {
   if (!mint) return "";
   return mint.length <= head + tail + 1 ? mint : `${mint.slice(0, head)}…${mint.slice(-tail)}`;
@@ -1815,6 +1826,111 @@ function sitemap(origin) {
     ),
   ];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  ${urls.join("\n  ")}\n</urlset>\n`;
+}
+
+function curatedTokenFeedRecord(token, baseOrigin, pubDateIso) {
+  const tokenUrl = `${baseOrigin}/token/${token.mint}`;
+  const isBlueChip = BLUE_CHIPS.has(token.mint);
+  const shieldTier = isBlueChip ? "Blue-Chip Verified Shield" : "Live Rug-Check Shield";
+  const title = `${token.symbol} (${token.name}) — Solana Pre-Swap Rug-Shield & Jupiter Ultra V2`;
+  const summary = `${token.symbol} (${token.name}, mint ${token.mint}, ${token.decimals} decimals) — ${shieldTier}. Non-custodial Jupiter Ultra V2 Solana swap with pre-sign mint authority, freeze authority, and DexScreener liquidity checks. Transparent 0.50% referral fee; keys never leave your wallet.`;
+  const tags = ["solana", "rug-shield", "jupiter-ultra-v2", String(token.symbol).toLowerCase()];
+  if (isBlueChip) tags.push("blue-chip");
+  return {
+    id: tokenUrl,
+    url: tokenUrl,
+    title,
+    summary,
+    content_text: summary,
+    date_published: pubDateIso,
+    tags,
+    symbol: token.symbol,
+    name: token.name,
+    mint: token.mint,
+    decimals: token.decimals,
+    isBlueChip,
+  };
+}
+
+function renderRssFeed(origin, tokens = CURATED_TOKENS, now = new Date()) {
+  const baseOrigin = String(origin || SWAP_ORIGIN).replace(/\/+$/, "");
+  const pubDate = now.toUTCString();
+  const pubDateIso = now.toISOString();
+  const itemsXml = tokens
+    .map((token) => {
+      const item = curatedTokenFeedRecord(token, baseOrigin, pubDateIso);
+      const categories = [
+        "<category>Solana</category>",
+        "<category>Rug-Shield</category>",
+        `<category>${escXml(item.symbol)}</category>`,
+        ...(item.isBlueChip ? ["<category>Blue-Chip</category>"] : []),
+      ].join("\n      ");
+      return [
+        "    <item>",
+        `      <title>${escXml(item.title)}</title>`,
+        `      <link>${escXml(item.url)}</link>`,
+        `      <guid isPermaLink="true">${escXml(item.url)}</guid>`,
+        `      <description>${escXml(item.summary)}</description>`,
+        `      <pubDate>${escXml(pubDate)}</pubDate>`,
+        `      ${categories}`,
+        "    </item>",
+      ].join("\n");
+    })
+    .join("\n");
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
+    "  <channel>",
+    "    <title>moni swap — Curated Verified Solana SPL Tokens &amp; Pre-Swap Rug-Shield</title>",
+    `    <link>${escXml(`${baseOrigin}/`)}</link>`,
+    "    <description>50 curated verified Solana mainnet SPL tokens with non-custodial Jupiter Ultra V2 pre-swap Rug-Shield verification (mint authority, freeze authority, and liquidity checks).</description>",
+    "    <language>en-us</language>",
+    `    <lastBuildDate>${escXml(pubDate)}</lastBuildDate>`,
+    "    <ttl>5</ttl>",
+    `    <atom:link href="${escXml(`${baseOrigin}/feed.xml`)}" rel="self" type="application/rss+xml"/>`,
+    itemsXml,
+    "  </channel>",
+    "</rss>",
+    "",
+  ].join("\n");
+}
+
+function renderJsonFeed(origin, tokens = CURATED_TOKENS, now = new Date()) {
+  const baseOrigin = String(origin || SWAP_ORIGIN).replace(/\/+$/, "");
+  const pubDateIso = now.toISOString();
+  return {
+    version: "https://jsonfeed.org/version/1.1",
+    title: "moni swap — Curated Verified Solana SPL Tokens & Pre-Swap Rug-Shield",
+    home_page_url: `${baseOrigin}/`,
+    feed_url: `${baseOrigin}/feed.json`,
+    description:
+      "50 curated verified Solana mainnet SPL tokens with non-custodial Jupiter Ultra V2 pre-swap Rug-Shield verification (mint authority, freeze authority, and liquidity checks).",
+    icon: `${baseOrigin}/favicon.svg`,
+    favicon: `${baseOrigin}/favicon.svg`,
+    language: "en-US",
+    authors: [{ name: "moni", url: `${baseOrigin}/` }],
+    items: tokens.map((token) => {
+      const item = curatedTokenFeedRecord(token, baseOrigin, pubDateIso);
+      return {
+        id: item.id,
+        url: item.url,
+        title: item.title,
+        summary: item.summary,
+        content_text: item.content_text,
+        date_published: item.date_published,
+        tags: item.tags,
+        _moni: {
+          symbol: item.symbol,
+          name: item.name,
+          mint: item.mint,
+          decimals: item.decimals,
+          blueChip: item.isBlueChip,
+          nonCustodial: true,
+          feeBps: REFERRAL_FEE_BPS,
+        },
+      };
+    }),
+  };
 }
 
 function manifest(origin) {
@@ -2637,6 +2753,34 @@ export default {
         });
       }
 
+      if (url.pathname === "/feed.xml") {
+        if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
+        const xml = method === "HEAD" ? null : renderRssFeed(originFrom(request, env));
+        return new Response(xml, {
+          status: 200,
+          headers: {
+            "content-type": "application/rss+xml; charset=utf-8",
+            "access-control-allow-origin": "*",
+            "cache-control": "public, max-age=300, s-maxage=300",
+            ...SECURITY_HEADERS,
+          },
+        });
+      }
+
+      if (url.pathname === "/feed.json") {
+        if (method !== "GET" && method !== "HEAD") return fail(405, "method_not_allowed", "Use GET.");
+        const body = method === "HEAD" ? null : JSON.stringify(renderJsonFeed(originFrom(request, env)), null, 2);
+        return new Response(body, {
+          status: 200,
+          headers: {
+            "content-type": "application/feed+json; charset=utf-8",
+            "access-control-allow-origin": "*",
+            "cache-control": "public, max-age=300, s-maxage=300",
+            ...SECURITY_HEADERS,
+          },
+        });
+      }
+
       if (url.pathname === "/manifest.webmanifest") {
         return new Response(JSON.stringify(manifest(originFrom(request, env))), {
           headers: { "content-type": "application/manifest+json; charset=utf-8", "cache-control": "public, max-age=3600", ...SECURITY_HEADERS },
@@ -2748,6 +2892,9 @@ export const __test = {
   assess,
   curated: CURATED_TOKENS,
   escHtml,
+  escXml,
+  renderRssFeed,
+  renderJsonFeed,
   tgCard,
   tgExtractMint,
   tgKeyboard,
